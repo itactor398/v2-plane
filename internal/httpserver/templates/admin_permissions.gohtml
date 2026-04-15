@@ -1,0 +1,748 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ .Title }}</title>
+  <style>
+    :root {
+      --bg: #f5f6f8;
+      --panel: #ffffff;
+      --ink: #1f2937;
+      --muted: #6b7280;
+      --line: #dfe3e8;
+      --line-strong: #cfd5dd;
+      --soft: #f3f4f6;
+      --shadow: 0 12px 30px rgba(15, 23, 42, 0.06);
+      --radius: 16px;
+      --ok: #047857;
+      --danger: #b42318;
+      --warning: #b54708;
+      --admin: #1d4ed8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Avenir Next", "Segoe UI", "PingFang SC", "Noto Sans SC", "Helvetica Neue", sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+    }
+    .sidebar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: 240px;
+      padding: 28px 18px;
+      background: #fff;
+      border-right: 1px solid var(--line);
+    }
+    .brand {
+      margin-bottom: 26px;
+      padding: 0 10px;
+      font-size: 14px;
+      color: var(--muted);
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .nav {
+      display: grid;
+      gap: 6px;
+    }
+    .nav a {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 12px;
+      text-decoration: none;
+      color: var(--muted);
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .nav a.active {
+      background: var(--soft);
+      color: var(--ink);
+    }
+    .content {
+      margin-left: 240px;
+      min-height: 100vh;
+      padding: 28px;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .topbar h1 {
+      margin: 0;
+      font-size: 28px;
+      letter-spacing: -0.03em;
+    }
+    .topbar p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .topbar-actions {
+      display: flex;
+      gap: 10px;
+    }
+    .topbar-actions a {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 40px;
+      padding: 0 14px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 300px 1fr;
+      gap: 16px;
+    }
+    .tree,
+    .sheet {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .tree-head,
+    .sheet-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--line);
+      background: #fff;
+    }
+    .tree-head h2,
+    .sheet-head h2 {
+      margin: 0;
+      font-size: 18px;
+    }
+    .tree-head span,
+    .sheet-head span {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .tree-body {
+      padding: 12px;
+    }
+    .tree-node {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 38px;
+      padding: 0 12px;
+      margin-bottom: 6px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: #fff;
+      color: var(--ink);
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .tree-node.current {
+      background: #eef2f7;
+      border-color: #b9c3cf;
+    }
+    .tree-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: #9ca3af;
+      flex: none;
+    }
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--line);
+      background: #fff;
+    }
+    .toolbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      flex: 1;
+    }
+    .selected-ou {
+      min-width: 0;
+      padding: 8px 12px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fafafa;
+    }
+    .selected-ou strong {
+      display: block;
+      font-size: 14px;
+      margin-bottom: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .selected-ou span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .toolbar-right {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .btn,
+    .btn-primary,
+    .btn-danger,
+    .text-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary {
+      background: #111827;
+      border-color: #111827;
+      color: #fff;
+    }
+    .btn-danger {
+      color: var(--danger);
+      border-color: rgba(180, 35, 24, 0.25);
+      background: rgba(180, 35, 24, 0.06);
+    }
+    .text-btn {
+      min-height: 28px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--ink);
+      font-size: 13px;
+    }
+    .sheet-body {
+      padding: 0;
+      overflow: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+    th, td {
+      padding: 12px 14px;
+      border-right: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+      font-size: 13px;
+      background: #fff;
+    }
+    th:last-child,
+    td:last-child {
+      border-right: 0;
+    }
+    th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      color: var(--muted);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      background: #f8fafc;
+    }
+    tbody tr.selected td {
+      background: #eef2f7;
+      border-bottom-color: #c7d2de;
+    }
+    tbody tr {
+      cursor: pointer;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 5px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .badge-admin { color: var(--admin); background: rgba(29,78,216,0.10); }
+    .badge-allow { color: var(--ok); background: rgba(4,120,87,0.12); }
+    .badge-deny { color: var(--danger); background: rgba(180,35,24,0.12); }
+    .badge-match { color: var(--muted); background: rgba(17,24,39,0.08); }
+    .ou-list {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+    .footer-note {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 16px;
+      border-top: 1px solid var(--line);
+      background: #fff;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .modal {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 23, 42, 0.22);
+      padding: 24px;
+      z-index: 20;
+    }
+    .modal.open { display: flex; }
+    .dialog {
+      width: min(640px, 100%);
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      box-shadow: 0 22px 60px rgba(15,23,42,0.12);
+      overflow: hidden;
+    }
+    .dialog-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--line);
+    }
+    .dialog-head h3 {
+      margin: 0;
+      font-size: 18px;
+    }
+    .dialog-body {
+      padding: 20px;
+      display: grid;
+      gap: 16px;
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .field {
+      display: grid;
+      gap: 6px;
+    }
+    .field label {
+      color: var(--muted);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      font-weight: 600;
+    }
+    .field input,
+    .field select,
+    .field textarea {
+      width: 100%;
+      min-height: 40px;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+      color: var(--ink);
+      font-size: 14px;
+      outline: none;
+    }
+    .field textarea {
+      min-height: 96px;
+      padding: 12px;
+      resize: vertical;
+    }
+    .dialog-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      padding-top: 8px;
+    }
+    @media (max-width: 1100px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+    }
+    @media (max-width: 760px) {
+      .sidebar {
+        position: static;
+        width: auto;
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .content {
+        margin-left: 0;
+        padding: 18px;
+      }
+      .topbar {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .toolbar {
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .toolbar-left,
+      .toolbar-right {
+        width: 100%;
+      }
+      .toolbar-right {
+        justify-content: flex-start;
+      }
+      .form-grid {
+        grid-template-columns: 1fr;
+      }
+      table {
+        min-width: 760px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">Auth Bridge</div>
+    <nav class="nav">
+      <a class="{{ if eq .SidebarSection "dashboard" }}active{{ end }}" href="/admin/dashboard">仪表板</a>
+      <a class="{{ if eq .SidebarSection "users" }}active{{ end }}" href="/admin/users">用户列表</a>
+      <a class="{{ if eq .SidebarSection "permissions" }}active{{ end }}" href="/admin/permissions">权限控制</a>
+      <a class="{{ if eq .SidebarSection "settings" }}active{{ end }}" href="/admin/settings">管理员设置</a>
+      <a class="{{ if eq .SidebarSection "logs" }}active{{ end }}" href="/admin/logs">日志</a>
+    </nav>
+  </aside>
+
+  <main class="content">
+    <div class="topbar">
+      <div>
+        <h1>权限控制</h1>
+        <p>{{ .CurrentAdmin }}</p>
+      </div>
+      <div class="topbar-actions">
+        <a href="/admin/users">查看用户列表</a>
+        <a href="/logout">退出</a>
+      </div>
+    </div>
+
+    <section class="layout">
+      <aside class="tree">
+        <div class="tree-head">
+          <h2>LDAP 目录树</h2>
+          <span>OU</span>
+        </div>
+        <div class="tree-body">
+          {{ range .Tree }}
+          <div class="tree-node {{ if .Current }}current{{ end }}" data-ou-name="{{ .Name }}" style="padding-left: {{ add 12 (mul .Level 18) }}px;">
+            <span class="tree-dot"></span>
+            <span>{{ .Name }}</span>
+          </div>
+          {{ end }}
+        </div>
+      </aside>
+
+      <section class="sheet">
+        <div class="sheet-head">
+          <h2>规则表</h2>
+          <span>{{ .DefaultPolicy }}</span>
+        </div>
+
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <div class="selected-ou">
+              <strong id="selected-ou-name">{{ .SelectedOUName }}</strong>
+              <span id="selected-ou-dn">{{ .SelectedOUDN }}</span>
+            </div>
+          </div>
+          <div class="toolbar-right">
+            <button class="btn-primary" type="button" data-open="create-rule">添加规则</button>
+            <button class="btn" type="button" id="view-btn">查看规则</button>
+            <button class="btn" type="button" id="edit-btn">编辑规则</button>
+            <button class="btn-danger" type="button" id="delete-btn">删除规则</button>
+            <button class="btn-secondary" type="button" onclick="window.location.reload()">刷新</button>
+          </div>
+        </div>
+
+        <div class="sheet-body">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 18%;">规则名称</th>
+                <th style="width: 14%;">匹配类型</th>
+                <th>匹配目标</th>
+                <th style="width: 14%;">权限策略</th>
+                <th style="width: 12%;">状态</th>
+              </tr>
+            </thead>
+            <tbody id="rule-table">
+              {{ range .Rules }}
+              <tr class="{{ if .Selected }}selected{{ end }}" data-name="{{ .Name }}" data-match-type="{{ .MatchType }}" data-targets="{{ range $i, $v := .MatchTargets }}{{ if $i }}; {{ end }}{{ $v }}{{ end }}" data-policy="{{ .Policy }}">
+                <td>{{ .Name }}</td>
+                <td>
+                  <span class="badge badge-match">{{ .MatchType }}</span>
+                </td>
+                <td><div class="ou-list">{{ range $i, $v := .MatchTargets }}{{ if $i }}；{{ end }}{{ $v }}{{ end }}</div></td>
+                <td>
+                  {{ if eq .Policy "管理员" }}
+                  <span class="badge badge-admin">{{ .Policy }}</span>
+                  {{ else if eq .Policy "允许登录" }}
+                  <span class="badge badge-allow">{{ .Policy }}</span>
+                  {{ else }}
+                  <span class="badge badge-deny">{{ .Policy }}</span>
+                  {{ end }}
+                </td>
+                <td>{{ if .Enabled }}已启用{{ else }}已停用{{ end }}</td>
+              </tr>
+              {{ end }}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="footer-note">
+          <span>未命中任何规则组的用户默认拒绝登录。</span>
+          <span>拒绝规则优先于允许规则。</span>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <div id="create-rule" class="modal">
+    <div class="dialog">
+      <div class="dialog-head">
+        <h3>添加规则</h3>
+        <button class="text-btn" type="button" data-close>关闭</button>
+      </div>
+      <div class="dialog-body">
+        <div class="form-grid">
+          <div class="field">
+            <label>规则名称</label>
+            <input type="text" value="">
+          </div>
+          <div class="field">
+            <label>匹配类型</label>
+            <select>
+              <option>OU</option>
+              <option>用户组</option>
+              <option>用户</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>权限策略</label>
+            <select>
+              <option>管理员</option>
+              <option>允许登录</option>
+              <option>拒绝登录</option>
+            </select>
+          </div>
+          <div class="field" style="grid-column: 1 / -1;">
+            <label>匹配目标</label>
+            <textarea>{{ .SelectedOUDN }}</textarea>
+          </div>
+        </div>
+        <div class="dialog-actions">
+          <button class="btn-secondary" type="button" data-close>取消</button>
+          <button class="btn-primary" type="button" data-close>保存</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="edit-rule" class="modal">
+    <div class="dialog">
+      <div class="dialog-head">
+        <h3>编辑规则</h3>
+        <button class="text-btn" type="button" data-close>关闭</button>
+      </div>
+      <div class="dialog-body">
+        <div class="form-grid">
+          <div class="field">
+            <label>规则名称</label>
+            <input id="edit-name" type="text" value="">
+          </div>
+          <div class="field">
+            <label>匹配类型</label>
+            <select id="edit-match-type">
+              <option>OU</option>
+              <option>用户组</option>
+              <option>用户</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>权限策略</label>
+            <select id="edit-policy">
+              <option>管理员</option>
+              <option>允许登录</option>
+              <option>拒绝登录</option>
+            </select>
+          </div>
+          <div class="field" style="grid-column: 1 / -1;">
+            <label>匹配目标</label>
+            <textarea id="edit-targets"></textarea>
+          </div>
+        </div>
+        <div class="dialog-actions">
+          <button class="btn-secondary" type="button" data-close>取消</button>
+          <button class="btn-primary" type="button" data-close>保存</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="view-rule" class="modal">
+    <div class="dialog">
+      <div class="dialog-head">
+        <h3>查看规则</h3>
+        <button class="text-btn" type="button" data-close>关闭</button>
+      </div>
+      <div class="dialog-body">
+        <div class="form-grid">
+          <div class="field">
+            <label>规则名称</label>
+            <input id="view-name" type="text" readonly>
+          </div>
+          <div class="field">
+            <label>匹配类型</label>
+            <input id="view-match-type" type="text" readonly>
+          </div>
+          <div class="field">
+            <label>权限策略</label>
+            <input id="view-policy" type="text" readonly>
+          </div>
+          <div class="field" style="grid-column: 1 / -1;">
+            <label>匹配目标</label>
+            <textarea id="view-targets" readonly></textarea>
+          </div>
+        </div>
+        <div class="dialog-actions">
+          <button class="btn-primary" type="button" data-close>关闭</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const rows = Array.from(document.querySelectorAll('#rule-table tr'));
+    const treeNodes = Array.from(document.querySelectorAll('.tree-node'));
+    const modalButtons = document.querySelectorAll('[data-open]');
+    const closeButtons = document.querySelectorAll('[data-close]');
+    const viewButton = document.getElementById('view-btn');
+    const editButton = document.getElementById('edit-btn');
+    const deleteButton = document.getElementById('delete-btn');
+    const selectedOUName = document.getElementById('selected-ou-name');
+    const selectedOUDN = document.getElementById('selected-ou-dn');
+    let selectedRow = document.querySelector('#rule-table tr.selected') || rows[0];
+
+    function selectRow(row) {
+      rows.forEach((node) => node.classList.remove('selected'));
+      row.classList.add('selected');
+      selectedRow = row;
+    }
+
+    function selectedData() {
+      if (!selectedRow) return null;
+      return {
+        name: selectedRow.dataset.name,
+        matchType: selectedRow.dataset.matchType,
+        targets: selectedRow.dataset.targets,
+        policy: selectedRow.dataset.policy,
+      };
+    }
+
+    rows.forEach((row) => {
+      row.addEventListener('click', () => selectRow(row));
+      row.addEventListener('dblclick', () => openView());
+    });
+
+    treeNodes.forEach((node) => {
+      node.addEventListener('click', () => {
+        treeNodes.forEach((item) => item.classList.remove('current'));
+        node.classList.add('current');
+        const ouName = node.dataset.ouName;
+        selectedOUName.textContent = ouName;
+        selectedOUDN.textContent = `OU=${ouName},DC=company,DC=com`;
+      });
+    });
+
+    function openModal(id) {
+      const modal = document.getElementById(id);
+      if (modal) modal.classList.add('open');
+    }
+
+    function openView() {
+      const data = selectedData();
+      if (!data) return;
+      document.getElementById('view-name').value = data.name;
+      document.getElementById('view-match-type').value = data.matchType;
+      document.getElementById('view-policy').value = data.policy;
+      document.getElementById('view-targets').value = data.targets;
+      openModal('view-rule');
+    }
+
+    function openEdit() {
+      const data = selectedData();
+      if (!data) return;
+      document.getElementById('edit-name').value = data.name;
+      document.getElementById('edit-match-type').value = data.matchType;
+      document.getElementById('edit-policy').value = data.policy;
+      document.getElementById('edit-targets').value = data.targets;
+      openModal('edit-rule');
+    }
+
+    modalButtons.forEach((button) => {
+      button.addEventListener('click', () => openModal(button.dataset.open));
+    });
+    closeButtons.forEach((button) => {
+      button.addEventListener('click', () => {
+        button.closest('.modal').classList.remove('open');
+      });
+    });
+    document.querySelectorAll('.modal').forEach((modal) => {
+      modal.addEventListener('click', (event) => {
+        if (event.target === modal) modal.classList.remove('open');
+      });
+    });
+
+    viewButton.addEventListener('click', openView);
+    editButton.addEventListener('click', openEdit);
+    deleteButton.addEventListener('click', () => {
+      const data = selectedData();
+      if (!data) return;
+      window.alert('演示模式：删除规则 -> ' + data.name);
+    });
+
+    if (selectedRow) {
+      selectRow(selectedRow);
+    }
+  </script>
+</body>
+</html>

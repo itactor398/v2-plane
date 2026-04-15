@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ .Title }}</title>
+  <style>
+    :root {
+      --bg: #f5f6f8;
+      --card: #ffffff;
+      --ink: #111827;
+      --muted: #6b7280;
+      --line: #e5e7eb;
+      --accent: #111827;
+      --accent-soft: #f3f4f6;
+      --shadow: 0 18px 42px rgba(15, 23, 42, 0.06);
+      --radius: 18px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      font-family: "Avenir Next", "Segoe UI", "PingFang SC", "Noto Sans SC", "Helvetica Neue", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+    }
+    .card {
+      width: min(420px, 100%);
+      background: var(--card);
+      border: 1px solid rgba(17,24,39,0.06);
+      border-radius: 24px;
+      box-shadow: var(--shadow);
+      padding: 28px;
+    }
+    .brand {
+      margin-bottom: 16px;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    h1 {
+      margin: 0 0 20px;
+      font-size: 30px;
+      font-weight: 700;
+      letter-spacing: -0.04em;
+    }
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      padding: 6px;
+      margin-bottom: 22px;
+      border-radius: 14px;
+      background: var(--accent-soft);
+    }
+    .tab {
+      min-height: 40px;
+      border-radius: 10px;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    .tab.active {
+      background: #fff;
+      color: var(--ink);
+      box-shadow: 0 1px 2px rgba(15,23,42,0.06);
+    }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .desc {
+      margin: 0 0 18px;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.65;
+    }
+    .label {
+      display: block;
+      margin-bottom: 6px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+    .field {
+      width: 100%;
+      margin-bottom: 14px;
+      padding: 12px 14px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      outline: none;
+      font-size: 14px;
+      color: var(--ink);
+      background: #fff;
+    }
+    .field:focus {
+      border-color: #9ca3af;
+      box-shadow: 0 0 0 4px rgba(156, 163, 175, 0.12);
+    }
+    .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .btn,
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-height: 46px;
+      border-radius: 12px;
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 650;
+      cursor: pointer;
+      transition: opacity .12s ease;
+    }
+    .btn:hover,
+    .btn-secondary:hover {
+      opacity: .92;
+    }
+    .btn {
+      border: 0;
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-secondary {
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <section class="card">
+    <div class="tabs">
+      <button class="tab active" type="button" data-target="ldap-panel">账号密码登录</button>
+      <button class="tab" type="button" data-target="sso-panel">SSO 登录</button>
+    </div>
+
+    <div id="ldap-panel" class="panel active">
+      <form method="post" action="/login/ldap">
+        <label class="label">账号</label>
+        <input class="field" type="text" name="username" placeholder="输入 OA 账号">
+        <label class="label">密码</label>
+        <input class="field" type="password" name="password" placeholder="请输入密码">
+        <div class="row">
+          <label><input type="checkbox" name="remember_me" value="true"> 记住登录</label>
+          <span>demo 环境任意密码均可</span>
+        </div>
+        <button class="btn" type="submit">登录</button>
+      </form>
+    </div>
+
+    <div id="sso-panel" class="panel">
+      <p class="desc">通过企业统一身份系统登录，扫码能力由内部 SSO 提供。</p>
+      <a class="btn-secondary" href="/login/sso/enterprise">前往 SSO 登录</a>
+    </div>
+  </section>
+
+  <script>
+    const tabs = document.querySelectorAll('.tab');
+    const panels = document.querySelectorAll('.panel');
+    tabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        tabs.forEach((node) => node.classList.remove('active'));
+        panels.forEach((node) => node.classList.remove('active'));
+        tab.classList.add('active');
+        document.getElementById(tab.dataset.target).classList.add('active');
+      });
+    });
+  </script>
+</body>
+</html>

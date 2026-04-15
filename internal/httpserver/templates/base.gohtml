@@ -1,0 +1,212 @@
+{{ define "base" }}
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ .Title }}</title>
+  <style>
+    :root {
+      --bg: #f5f6f8;
+      --panel: #ffffff;
+      --ink: #1f2937;
+      --muted: #6b7280;
+      --line: #e5e7eb;
+      --soft: #f3f4f6;
+      --shadow: 0 14px 34px rgba(15, 23, 42, 0.06);
+      --radius: 16px;
+      --ok: #047857;
+      --danger: #b42318;
+      --warning: #b54708;
+      --admin: #1d4ed8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Avenir Next", "Segoe UI", "PingFang SC", "Noto Sans SC", "Helvetica Neue", sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+    }
+    .sidebar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: 240px;
+      padding: 28px 18px;
+      background: #fff;
+      border-right: 1px solid var(--line);
+    }
+    .brand {
+      margin-bottom: 26px;
+      padding: 0 10px;
+      font-size: 14px;
+      color: var(--muted);
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .nav {
+      display: grid;
+      gap: 6px;
+    }
+    .nav a {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 12px;
+      text-decoration: none;
+      color: var(--muted);
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .nav a.active {
+      background: var(--soft);
+      color: var(--ink);
+    }
+    .content {
+      margin-left: 240px;
+      min-height: 100vh;
+      padding: 28px;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .topbar h1 {
+      margin: 0;
+      font-size: 28px;
+      letter-spacing: -0.03em;
+    }
+    .topbar p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .topbar-actions {
+      display: flex;
+      gap: 10px;
+    }
+    .topbar-actions a,
+    .topbar-actions button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 40px;
+      padding: 0 14px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .topbar-actions .primary {
+      background: #111827;
+      border-color: #111827;
+      color: #fff;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--line);
+    }
+    .card-head h2 {
+      margin: 0;
+      font-size: 18px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+    th, td {
+      padding: 12px 14px;
+      border-right: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+      font-size: 13px;
+      background: #fff;
+    }
+    th:last-child, td:last-child {
+      border-right: 0;
+    }
+    th {
+      color: var(--muted);
+      font-size: 12px;
+      text-transform: uppercase;
+      background: #f8fafc;
+    }
+    tr:last-child td {
+      border-bottom: 0;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 5px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .badge-admin { color: var(--admin); background: rgba(29,78,216,0.10); }
+    .badge-allow { color: var(--ok); background: rgba(4,120,87,0.12); }
+    .badge-deny { color: var(--danger); background: rgba(180,35,24,0.12); }
+    .badge-archived { color: var(--warning); background: rgba(181,71,8,0.12); }
+    @media (max-width: 760px) {
+      .sidebar {
+        position: static;
+        width: auto;
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .content {
+        margin-left: 0;
+        padding: 18px;
+      }
+      .topbar {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .card {
+        overflow-x: auto;
+      }
+      table {
+        min-width: 760px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">Control Plane</div>
+    <nav class="nav">
+      <a class="{{ if eq .SidebarSection "dashboard" }}active{{ end }}" href="/admin/dashboard">仪表板</a>
+      <a class="{{ if eq .SidebarSection "users" }}active{{ end }}" href="/admin/users">用户列表</a>
+      <a class="{{ if eq .SidebarSection "permissions" }}active{{ end }}" href="/admin/permissions">权限控制</a>
+      <a class="{{ if eq .SidebarSection "settings" }}active{{ end }}" href="/admin/settings">管理员设置</a>
+      <a class="{{ if eq .SidebarSection "logs" }}active{{ end }}" href="/admin/logs">日志</a>
+    </nav>
+  </aside>
+  <main class="content">
+    {{ template "content" . }}
+  </main>
+</body>
+</html>
+{{ end }}

@@ -1,0 +1,20 @@
+server:
+  listen: "127.0.0.1:9090"
+  public_base_url: "https://control.company.com"
+
+database:
+  host: "127.0.0.1"
+  port: 3306
+  database: "enterprise_control_plane"
+  username: "control_plane"
+  password: "ChangeMe"
+
+redis:
+  addr: "127.0.0.1:6379"
+  password: ""
+  db: 0
+
+auth:
+  ldap_enabled: true
+  oidc_enabled: true
+  default_policy: "deny"

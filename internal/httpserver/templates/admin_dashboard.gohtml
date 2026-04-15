@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ .Title }}</title>
+  <style>
+    :root {
+      --bg: #f5f6f8;
+      --panel: #ffffff;
+      --ink: #1f2937;
+      --muted: #6b7280;
+      --line: #e5e7eb;
+      --accent: #111827;
+      --soft: #f3f4f6;
+      --shadow: 0 14px 34px rgba(15, 23, 42, 0.06);
+      --radius: 16px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Avenir Next", "Segoe UI", "PingFang SC", "Noto Sans SC", "Helvetica Neue", sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+    }
+    .sidebar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: 240px;
+      padding: 28px 18px;
+      background: #fff;
+      border-right: 1px solid var(--line);
+    }
+    .brand {
+      margin-bottom: 26px;
+      padding: 0 10px;
+      font-size: 14px;
+      color: var(--muted);
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .nav {
+      display: grid;
+      gap: 6px;
+    }
+    .nav a {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 12px;
+      text-decoration: none;
+      color: var(--muted);
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .nav a.active {
+      background: var(--soft);
+      color: var(--ink);
+    }
+    .content {
+      margin-left: 240px;
+      min-height: 100vh;
+      padding: 28px;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .topbar h1 {
+      margin: 0;
+      font-size: 28px;
+      letter-spacing: -0.03em;
+    }
+    .topbar p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .topbar-actions {
+      display: flex;
+      gap: 10px;
+    }
+    .topbar-actions a {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 40px;
+      padding: 0 14px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .stat {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+    .stat span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      margin-bottom: 8px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .stat strong {
+      display: block;
+      font-size: 28px;
+      letter-spacing: -0.04em;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 16px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--line);
+    }
+    .card-head h2 {
+      margin: 0;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+    .card-head span {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .list {
+      padding: 8px 20px 12px;
+      display: grid;
+    }
+    .item {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 0;
+      border-bottom: 1px solid var(--line);
+      font-size: 14px;
+    }
+    .item:last-child {
+      border-bottom: 0;
+    }
+    .item strong {
+      display: block;
+      margin-bottom: 4px;
+      font-weight: 600;
+    }
+    .item span {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 13px;
+      padding: 0 20px 20px;
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      background: #16a34a;
+      display: inline-block;
+    }
+    @media (max-width: 1080px) {
+      .stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    @media (max-width: 760px) {
+      .sidebar {
+        position: static;
+        width: auto;
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .content {
+        margin-left: 0;
+        padding: 18px;
+      }
+      .stats {
+        grid-template-columns: 1fr;
+      }
+      .topbar {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+    }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">Auth Bridge</div>
+    <nav class="nav">
+      <a class="{{ if eq .SidebarSection "dashboard" }}active{{ end }}" href="/admin/dashboard">仪表板</a>
+      <a class="{{ if eq .SidebarSection "users" }}active{{ end }}" href="/admin/users">用户列表</a>
+      <a class="{{ if eq .SidebarSection "permissions" }}active{{ end }}" href="/admin/permissions">权限控制</a>
+      <a class="{{ if eq .SidebarSection "settings" }}active{{ end }}" href="/admin/settings">管理员设置</a>
+      <a class="{{ if eq .SidebarSection "logs" }}active{{ end }}" href="/admin/logs">日志</a>
+    </nav>
+  </aside>
+
+  <main class="content">
+    <div class="topbar">
+      <div>
+        <h1>仪表板</h1>
+        <p>{{ .CurrentAdmin }}</p>
+      </div>
+      <div class="topbar-actions">
+        <a href="/user">查看用户中心</a>
+        <a href="/logout">退出</a>
+      </div>
+    </div>
+
+    <section class="stats">
+      <div class="stat">
+        <span>用户总数</span>
+        <strong>{{ .TotalUsers }}</strong>
+      </div>
+      <div class="stat">
+        <span>已归档</span>
+        <strong>{{ .ArchivedUsers }}</strong>
+      </div>
+      <div class="stat">
+        <span>管理员</span>
+        <strong>{{ .AdminUsers }}</strong>
+      </div>
+      <div class="stat">
+        <span>最近登录</span>
+        <strong>{{ .RecentLogins }}</strong>
+      </div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <div class="card-head">
+          <h2>运行状态</h2>
+          <span>{{ .Now }}</span>
+        </div>
+        <div class="status"><span class="dot"></span> LDAP 正常</div>
+        <div class="status"><span class="dot"></span> OIDC 正常</div>
+        <div class="status"><span class="dot"></span> 同步任务正常</div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>最近事件</h2>
+          <span>系统</span>
+        </div>
+        <div class="list">
+          <div class="item">
+            <div>
+              <strong>同步完成</strong>
+              <span>目录同步正常结束</span>
+            </div>
+            <span>{{ .Now }}</span>
+          </div>
+          <div class="item">
+            <div>
+              <strong>用户归档</strong>
+              <span>归档用户后释放邮箱</span>
+            </div>
+            <span>{{ .Now }}</span>
+          </div>
+          <div class="item">
+            <div>
+              <strong>SSO 登录成功</strong>
+              <span>OIDC 回调正常</span>
+            </div>
+            <span>{{ .Now }}</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ .Title }}</title>
+  <style>
+    :root {
+      --bg: #f3f7f9;
+      --ink: #1b2430;
+      --muted: #667382;
+      --brand: #145b7d;
+      --brand-2: #0f766e;
+      --line: rgba(27,36,48,0.10);
+      --shadow: 0 18px 40px rgba(27,36,48,0.10);
+    }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at top right, rgba(20,91,125,0.16), transparent 30%),
+        linear-gradient(180deg, #f9fbfc 0%, #eef4f6 100%);
+      min-height: 100vh;
+    }
+    .shell {
+      max-width: 940px;
+      margin: 0 auto;
+      padding: 48px 20px;
+    }
+    .card {
+      background: rgba(255,255,255,0.88);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255,255,255,0.76);
+      border-radius: 22px;
+      box-shadow: var(--shadow);
+      padding: 30px;
+      margin-bottom: 16px;
+    }
+    .eyebrow {
+      display: inline-block;
+      margin-bottom: 14px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      background: rgba(20,91,125,0.08);
+      color: var(--brand);
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: 38px;
+      letter-spacing: -0.03em;
+    }
+    p {
+      color: var(--muted);
+      line-height: 1.7;
+      margin: 0 0 12px;
+    }
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin: 24px 0 28px;
+    }
+    .info {
+      padding: 16px;
+      border-radius: 16px;
+      border: 1px solid var(--line);
+      background: rgba(255,255,255,0.76);
+    }
+    .info strong {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 18px;
+    }
+    .info span {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 20px;
+    }
+    a.button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 46px;
+      padding: 0 16px;
+      border-radius: 14px;
+      text-decoration: none;
+      font-weight: 700;
+    }
+    .primary {
+      color: #fff;
+      background: linear-gradient(135deg, var(--brand), var(--brand-2));
+      box-shadow: 0 16px 26px rgba(20,91,125,0.20);
+    }
+    .secondary {
+      color: var(--ink);
+      background: #fff;
+      border: 1px solid var(--line);
+    }
+    .sub-list {
+      display: grid;
+      gap: 12px;
+    }
+    .sub-item {
+      display: grid;
+      gap: 6px;
+      padding: 14px 16px;
+      border-radius: 14px;
+      border: 1px solid var(--line);
+      background: rgba(255,255,255,0.76);
+    }
+    .sub-item strong {
+      font-size: 14px;
+    }
+    .sub-item code {
+      display: block;
+      color: var(--brand);
+      font-size: 12px;
+      word-break: break-all;
+    }
+    @media (max-width: 760px) {
+      .info-grid { grid-template-columns: 1fr; }
+      h1 { font-size: 30px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <section class="card">
+      <div class="eyebrow">Authenticated Session</div>
+      <h1>用户中心</h1>
+      <p>当前登录用户已获得本地会话和订阅地址。</p>
+      <div class="info-grid">
+        <div class="info">
+          <strong>{{ .Email }}</strong>
+          <span>当前登录邮箱</span>
+        </div>
+        <div class="info">
+          <strong>{{ if .IsAdmin }}管理员{{ else }}普通用户{{ end }}</strong>
+          <span>当前会话角色</span>
+        </div>
+        <div class="info">
+          <strong>{{ .LastLoginAt }}</strong>
+          <span>本次登录时间</span>
+        </div>
+      </div>
+      <div class="actions">
+        {{ if .IsAdmin }}
+        <a class="button primary" href="/admin/dashboard">进入后台</a>
+        {{ end }}
+        <a class="button secondary" href="/logout">退出</a>
+      </div>
+    </section>
+    <section class="card">
+      <h2 style="margin-top:0;">订阅地址</h2>
+      <div class="sub-list">
+        <div class="sub-item">
+          <strong>通用订阅</strong>
+          <code>{{ index .Subscription.URLs "universal" }}</code>
+        </div>
+        <div class="sub-item">
+          <strong>Clash Meta</strong>
+          <code>{{ index .Subscription.URLs "clash" }}</code>
+        </div>
+        <div class="sub-item">
+          <strong>sing-box</strong>
+          <code>{{ index .Subscription.URLs "singbox" }}</code>
+        </div>
+        <div class="sub-item">
+          <strong>v2ray</strong>
+          <code>{{ index .Subscription.URLs "v2ray" }}</code>
+        </div>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

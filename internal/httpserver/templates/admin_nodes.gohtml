@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ .Title }}</title>
+  <style>
+    :root { --bg:#f5f6f8; --panel:#ffffff; --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb; --soft:#f3f4f6; --shadow:0 14px 34px rgba(15,23,42,0.06); }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:"Avenir Next","Segoe UI","PingFang SC","Noto Sans SC","Helvetica Neue",sans-serif; color:var(--ink); background:var(--bg); }
+    .sidebar { position:fixed; top:0; left:0; bottom:0; width:240px; padding:28px 18px; background:#fff; border-right:1px solid var(--line); }
+    .brand { margin-bottom:26px; padding:0 10px; font-size:14px; color:var(--muted); font-weight:600; text-transform:uppercase; }
+    .nav { display:grid; gap:6px; }
+    .nav a { display:flex; align-items:center; min-height:44px; padding:0 12px; border-radius:12px; text-decoration:none; color:var(--muted); font-size:14px; font-weight:600; }
+    .nav a.active { background:var(--soft); color:var(--ink); }
+    .content { margin-left:240px; min-height:100vh; padding:28px; }
+    .topbar { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-bottom:20px; }
+    .topbar h1 { margin:0; font-size:28px; }
+    .topbar p { margin:6px 0 0; color:var(--muted); font-size:14px; }
+    .topbar-actions { display:flex; gap:10px; }
+    .topbar-actions a { display:inline-flex; align-items:center; justify-content:center; min-height:40px; padding:0 14px; border-radius:12px; border:1px solid var(--line); background:#fff; color:var(--ink); text-decoration:none; font-size:14px; font-weight:600; }
+    .card { background:var(--panel); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow); padding:20px; color:var(--muted); }
+  </style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">Auth Bridge</div>
+    <nav class="nav">
+      <a class="{{ if eq .SidebarSection "dashboard" }}active{{ end }}" href="/admin/dashboard">仪表板</a>
+      <a class="{{ if eq .SidebarSection "users" }}active{{ end }}" href="/admin/users">用户列表</a>
+      <a class="{{ if eq .SidebarSection "permissions" }}active{{ end }}" href="/admin/permissions">权限控制</a>
+      <a class="{{ if eq .SidebarSection "nodes" }}active{{ end }}" href="/admin/nodes">节点</a>
+      <a class="{{ if eq .SidebarSection "subscriptions" }}active{{ end }}" href="/admin/subscriptions">订阅</a>
+      <a class="{{ if eq .SidebarSection "audit" }}active{{ end }}" href="/admin/audit">审计</a>
+      <a class="{{ if eq .SidebarSection "settings" }}active{{ end }}" href="/admin/settings">管理员设置</a>
+      <a class="{{ if eq .SidebarSection "logs" }}active{{ end }}" href="/admin/logs">日志</a>
+    </nav>
+  </aside>
+  <main class="content">
+    <div class="topbar">
+      <div>
+        <h1>节点</h1>
+        <p>{{ .CurrentAdmin }}</p>
+      </div>
+      <div class="topbar-actions"><a href="/logout">退出</a></div>
+    </div>
+    <section class="card">节点管理页面骨架已创建，后续将按开源项目成熟结构复刻节点列表、状态、配置与分组交互。</section>
+  </main>
+</body>
+</html>

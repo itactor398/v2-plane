@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ .Title }}</title>
+  <style>
+    :root {
+      --ink: #18232f;
+      --muted: #667382;
+      --brand: #145b7d;
+      --brand-2: #0f766e;
+      --paper: rgba(255,255,255,0.88);
+      --shadow: 0 18px 48px rgba(24,35,47,0.14);
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at top left, rgba(20,91,125,0.16), transparent 30%),
+        radial-gradient(circle at bottom right, rgba(15,118,110,0.16), transparent 28%),
+        linear-gradient(180deg, #f8fafb 0%, #eef4f6 100%);
+    }
+    .card {
+      width: min(560px, calc(100vw - 32px));
+      padding: 32px;
+      border-radius: 24px;
+      background: var(--paper);
+      box-shadow: var(--shadow);
+      text-align: center;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: 34px;
+      letter-spacing: -0.03em;
+    }
+    p {
+      margin: 0 0 14px;
+      color: var(--muted);
+      line-height: 1.7;
+    }
+    .qr {
+      width: 240px;
+      height: 240px;
+      margin: 24px auto;
+      border-radius: 28px;
+      background:
+        linear-gradient(90deg,#111 12px,transparent 12px) 0 0/48px 48px,
+        linear-gradient(#111 12px,transparent 12px) 0 0/48px 48px,
+        linear-gradient(90deg,transparent 36px,#111 36px 48px) 0 0/48px 48px,
+        linear-gradient(transparent 36px,#111 36px 48px) 0 0/48px 48px,
+        #fff;
+      border: 12px solid #fff;
+      box-shadow: 0 18px 30px rgba(24,35,47,0.10);
+    }
+    .actions {
+      display: grid;
+      gap: 10px;
+      margin-top: 18px;
+    }
+    a.button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 46px;
+      padding: 0 16px;
+      border-radius: 14px;
+      text-decoration: none;
+      font-weight: 700;
+      color: #fff;
+      background: linear-gradient(135deg, var(--brand), var(--brand-2));
+    }
+    a.alt {
+      color: var(--ink);
+      background: #fff;
+      border: 1px solid rgba(24,35,47,0.12);
+    }
+  </style>
+</head>
+<body>
+  <section class="card">
+    <h1>SSO 扫码登录 Demo</h1>
+    <p>这里模拟公司内部 OIDC SSO 的扫码页。实际环境里，认证桥只负责接回调，不负责自己发明扫码协议。</p>
+    <div class="qr"></div>
+    <div class="actions">
+      <a class="button" href="/callback/enterprise?email=admin@company.com">模拟扫码成功（管理员）</a>
+      <a class="button alt" href="/callback/enterprise?email=alice@company.com">模拟扫码成功（普通用户）</a>
+      <a class="button alt" href="/login">返回登录页</a>
+    </div>
+  </section>
+</body>
+</html>
