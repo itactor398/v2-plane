@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"enterprise-control-plane/internal/modules/users"
+	"v2-plane/internal/modules/users"
 )
 
 type Session struct {

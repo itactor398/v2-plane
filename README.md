@@ -1,6 +1,6 @@
 # Enterprise Control Plane
 
-`enterprise-control-plane` is the new self-owned Go control plane.
+`v2-plane` is the new self-owned Go control plane.
 
 Its long-term goal is:
 
@@ -19,7 +19,7 @@ This workspace currently keeps two projects:
 - `/opt/v2/sspanel-auth-bridge`
   - existing bridge / prototype project
   - kept as-is for reference and UI source
-- `/opt/v2/enterprise-control-plane`
+- `/opt/v2/v2-plane`
   - new formal project
   - current main line for future development
 
@@ -107,7 +107,7 @@ Subscription output:
 
 ```bash
 source /opt/v2/.tooling/env.sh
-cd /opt/v2/enterprise-control-plane
+cd /opt/v2/v2-plane
 go run ./cmd/server
 ```
 
@@ -119,8 +119,8 @@ Default listen address:
 
 ```bash
 source /opt/v2/.tooling/env.sh
-cd /opt/v2/enterprise-control-plane
-go build -o bin/enterprise-control-plane ./cmd/server
+cd /opt/v2/v2-plane
+go build -o bin/v2-plane ./cmd/server
 ```
 
 ## Current UI Policy

@@ -8,11 +8,11 @@ import (
 	"strconv"
 	"strings"
 
-	"enterprise-control-plane/internal/modules/audit"
-	"enterprise-control-plane/internal/modules/auth"
-	"enterprise-control-plane/internal/modules/permissions"
-	"enterprise-control-plane/internal/modules/subscriptions"
-	"enterprise-control-plane/internal/modules/users"
+	"v2-plane/internal/modules/audit"
+	"v2-plane/internal/modules/auth"
+	"v2-plane/internal/modules/permissions"
+	"v2-plane/internal/modules/subscriptions"
+	"v2-plane/internal/modules/users"
 )
 
 //go:embed templates/*.gohtml
@@ -342,7 +342,7 @@ func (s *Server) handleAdminSettings(w http.ResponseWriter, r *http.Request) {
 		"LDAPHost":       "ad.company.com:636",
 		"LDAPBaseDN":     "OU=Employees,DC=company,DC=com",
 		"OIDCIssuer":     "https://sso.company.com",
-		"OIDCClientID":   "enterprise-control-plane",
+		"OIDCClientID":   "v2-plane",
 	})
 }
 

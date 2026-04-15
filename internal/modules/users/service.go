@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"enterprise-control-plane/internal/storage"
+	"v2-plane/internal/storage"
 )
 
 type User struct {

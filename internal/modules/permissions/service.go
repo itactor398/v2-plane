@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"enterprise-control-plane/internal/storage"
+	"v2-plane/internal/storage"
 )
 
 type DirectoryNode struct {

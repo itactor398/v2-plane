@@ -1,3 +1,3 @@
-module enterprise-control-plane
+module v2-plane
 
 go 1.22

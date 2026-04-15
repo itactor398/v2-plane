@@ -7,7 +7,7 @@ import (
 	"syscall"
 	"time"
 
-	"enterprise-control-plane/internal/app"
+	"v2-plane/internal/app"
 )
 
 func main() {

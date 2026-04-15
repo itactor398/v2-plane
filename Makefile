@@ -1,4 +1,4 @@
-APP := enterprise-control-plane
+APP := v2-plane
 
 .PHONY: build test run
 

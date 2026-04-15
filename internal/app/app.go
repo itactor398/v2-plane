@@ -7,12 +7,12 @@ import (
 	"path/filepath"
 	"time"
 
-	"enterprise-control-plane/internal/httpserver"
-	"enterprise-control-plane/internal/modules/audit"
-	"enterprise-control-plane/internal/modules/auth"
-	"enterprise-control-plane/internal/modules/permissions"
-	"enterprise-control-plane/internal/modules/subscriptions"
-	"enterprise-control-plane/internal/modules/users"
+	"v2-plane/internal/httpserver"
+	"v2-plane/internal/modules/audit"
+	"v2-plane/internal/modules/auth"
+	"v2-plane/internal/modules/permissions"
+	"v2-plane/internal/modules/subscriptions"
+	"v2-plane/internal/modules/users"
 )
 
 type App struct {
