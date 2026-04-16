@@ -2,8 +2,6 @@ package users
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -25,18 +23,16 @@ type Service struct {
 	mu     sync.RWMutex
 	nextID int64
 	users  []User
-	filePath string
+	store  storage.Store
 }
 
-func NewService(filePath string) *Service {
+func NewService(store storage.Store) *Service {
 	now := time.Now()
 	s := &Service{
 		nextID: 1004,
-		filePath: filePath,
+		store:  store,
 		users: []User{
-			{ID: 1001, Email: "admin@company.com", UserName: "平台管理员", Status: "active", Providers: []string{"ldap", "oidc"}, IsAdmin: true, LastLoginAt: now},
-			{ID: 1002, Email: "alice@company.com", UserName: "Alice", Status: "active", Providers: []string{"ldap", "oidc"}, IsAdmin: false, LastLoginAt: now},
-			{ID: 1003, Email: "archived+bob_at_company.com@archive.local", UserName: "Bob [ARCHIVED]", Status: "archived", Providers: []string{"ldap"}, IsAdmin: false, LastLoginAt: now},
+			{ID: 1001, Email: "admin@local", UserName: "本地管理员", Status: "active", Providers: []string{"local"}, IsAdmin: true, LastLoginAt: now},
 		},
 	}
 	_ = s.load()
@@ -106,14 +102,23 @@ func (s *Service) FindByID(id int64) *User {
 }
 
 func (s *Service) EnsureByEmail(email, provider string, isAdmin bool) User {
+	return s.SyncIdentity(email, defaultUserName(email), provider, isAdmin)
+}
+
+func (s *Service) SyncIdentity(email, userName, provider string, isAdmin bool) User {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	email = normalizeEmail(email)
+	userName = strings.TrimSpace(userName)
+	if userName == "" {
+		userName = defaultUserName(email)
+	}
 	for i := range s.users {
 		if strings.EqualFold(s.users[i].Email, email) {
 			s.users[i].LastLoginAt = time.Now()
-			s.users[i].IsAdmin = s.users[i].IsAdmin || isAdmin
+			s.users[i].IsAdmin = isAdmin
+			s.users[i].UserName = userName
 			if !contains(s.users[i].Providers, provider) {
 				s.users[i].Providers = append(s.users[i].Providers, provider)
 			}
@@ -125,10 +130,79 @@ func (s *Service) EnsureByEmail(email, provider string, isAdmin bool) User {
 	user := User{
 		ID:          s.nextID,
 		Email:       email,
-		UserName:    defaultUserName(email),
+		UserName:    userName,
 		Status:      "active",
 		Providers:   []string{provider},
 		IsAdmin:     isAdmin,
+		LastLoginAt: time.Now(),
+	}
+	s.nextID++
+	s.users = append(s.users, user)
+	_ = s.saveLocked()
+	return user
+}
+
+func (s *Service) SyncAuthorization(email string, isAdmin bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	email = normalizeEmail(email)
+	for i := range s.users {
+		if !strings.EqualFold(s.users[i].Email, email) {
+			continue
+		}
+		if s.users[i].IsAdmin == isAdmin {
+			return
+		}
+		s.users[i].IsAdmin = isAdmin
+		_ = s.saveLocked()
+		return
+	}
+}
+
+func (s *Service) EnsureDefaultLocalAdmin(email, userName string) User {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	email = normalizeEmail(email)
+	userName = strings.TrimSpace(userName)
+	if userName == "" {
+		userName = defaultUserName(email)
+	}
+	for i := range s.users {
+		if !strings.EqualFold(s.users[i].Email, email) {
+			continue
+		}
+		changed := false
+		if s.users[i].Status != "active" {
+			s.users[i].Status = "active"
+			changed = true
+		}
+		if s.users[i].UserName != userName {
+			s.users[i].UserName = userName
+			changed = true
+		}
+		if !s.users[i].IsAdmin {
+			s.users[i].IsAdmin = true
+			changed = true
+		}
+		if !contains(s.users[i].Providers, "local") {
+			s.users[i].Providers = append(s.users[i].Providers, "local")
+			changed = true
+		}
+		if changed {
+			_ = s.saveLocked()
+		}
+		return s.users[i]
+	}
+
+	user := User{
+		ID:          s.nextID,
+		Email:       email,
+		UserName:    userName,
+		Status:      "active",
+		Providers:   []string{"local"},
+		IsAdmin:     true,
 		LastLoginAt: time.Now(),
 	}
 	s.nextID++
@@ -216,7 +290,13 @@ func contains(items []string, target string) bool {
 }
 
 func (s *Service) load() error {
-	if err := storage.Load(s.filePath, &s.users); err != nil {
+	if s.store == nil {
+		return nil
+	}
+	if err := s.store.Load("users", &s.users); err != nil {
+		if err == storage.ErrNotFound {
+			return nil
+		}
 		return err
 	}
 	var maxID int64
@@ -232,11 +312,8 @@ func (s *Service) load() error {
 }
 
 func (s *Service) saveLocked() error {
-	if s.filePath == "" {
+	if s.store == nil {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(s.filePath), 0o755); err != nil {
-		return err
-	}
-	return storage.Save(s.filePath, s.users)
+	return s.store.Save("users", s.users)
 }

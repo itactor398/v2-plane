@@ -81,6 +81,16 @@
       font-size: 14px;
       line-height: 1.65;
     }
+    .alert {
+      margin: 0 0 18px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid rgba(180,35,24,0.18);
+      background: rgba(180,35,24,0.06);
+      color: #9f1239;
+      font-size: 13px;
+      line-height: 1.6;
+    }
     .label {
       display: block;
       margin-bottom: 6px;
@@ -146,14 +156,18 @@
 <body>
   <section class="card">
     <div class="tabs">
-      <button class="tab active" type="button" data-target="ldap-panel">账号密码登录</button>
-      <button class="tab" type="button" data-target="sso-panel">SSO 登录</button>
+      <button class="tab {{ if eq .ActiveTab "ldap" }}active{{ end }}" type="button" data-target="ldap-panel">账号密码登录</button>
+      <button class="tab {{ if eq .ActiveTab "sso" }}active{{ end }}" type="button" data-target="sso-panel">SSO 登录</button>
     </div>
 
-    <div id="ldap-panel" class="panel active">
+    {{ if .Error }}
+    <div class="alert">{{ .Error }}</div>
+    {{ end }}
+
+    <div id="ldap-panel" class="panel {{ if eq .ActiveTab "ldap" }}active{{ end }}">
       <form method="post" action="/login/ldap">
         <label class="label">账号</label>
-        <input class="field" type="text" name="username" placeholder="输入 OA 账号">
+        <input class="field" type="text" name="username" value="{{ .Username }}" placeholder="输入 OA 账号">
         <label class="label">密码</label>
         <input class="field" type="password" name="password" placeholder="请输入密码">
         <div class="row">
@@ -164,7 +178,7 @@
       </form>
     </div>
 
-    <div id="sso-panel" class="panel">
+    <div id="sso-panel" class="panel {{ if eq .ActiveTab "sso" }}active{{ end }}">
       <p class="desc">通过企业统一身份系统登录，扫码能力由内部 SSO 提供。</p>
       <a class="btn-secondary" href="/login/sso/enterprise">前往 SSO 登录</a>
     </div>

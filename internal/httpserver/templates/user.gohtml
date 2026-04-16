@@ -141,8 +141,8 @@
       <p>当前登录用户已获得本地会话和订阅地址。</p>
       <div class="info-grid">
         <div class="info">
-          <strong>{{ .Email }}</strong>
-          <span>当前登录邮箱</span>
+          <strong>{{ .UserName }}</strong>
+          <span>当前登录身份</span>
         </div>
         <div class="info">
           <strong>{{ if .IsAdmin }}管理员{{ else }}普通用户{{ end }}</strong>
@@ -153,6 +153,8 @@
           <span>本次登录时间</span>
         </div>
       </div>
+      <p>邮箱：{{ .Email }}</p>
+      <p>权限命中：{{ .AccessReason }}</p>
       <div class="actions">
         {{ if .IsAdmin }}
         <a class="button primary" href="/admin/dashboard">进入后台</a>

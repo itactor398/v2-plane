@@ -1,8 +1,7 @@
 package audit
 
 import (
-	"os"
-	"path/filepath"
+	"sync"
 	"time"
 
 	"v2-plane/internal/storage"
@@ -16,13 +15,14 @@ type Log struct {
 }
 
 type Service struct {
-	filePath string
-	logs     []Log
+	mu    sync.RWMutex
+	store storage.Store
+	logs  []Log
 }
 
-func NewService(filePath string) *Service {
+func NewService(store storage.Store) *Service {
 	s := &Service{
-		filePath: filePath,
+		store: store,
 		logs: []Log{
 			{Time: time.Now().Format("2006-01-02 15:04:05"), EventType: "auth.login", Result: "success", Message: "ldap login success"},
 			{Time: time.Now().Format("2006-01-02 15:04:05"), EventType: "permission.rule.create", Result: "success", Message: "permission rule created"},
@@ -34,31 +34,39 @@ func NewService(filePath string) *Service {
 }
 
 func (s *Service) List() []Log {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := make([]Log, len(s.logs))
 	copy(out, s.logs)
 	return out
 }
 
 func (s *Service) Append(eventType, result, message string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.logs = append([]Log{{
 		Time:      time.Now().Format("2006-01-02 15:04:05"),
 		EventType: eventType,
 		Result:    result,
 		Message:   message,
 	}}, s.logs...)
-	_ = s.save()
+	_ = s.saveLocked()
 }
 
 func (s *Service) load() error {
-	return storage.Load(s.filePath, &s.logs)
-}
-
-func (s *Service) save() error {
-	if s.filePath == "" {
+	if s.store == nil {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(s.filePath), 0o755); err != nil {
-		return err
+	err := s.store.Load("audit_logs", &s.logs)
+	if err == storage.ErrNotFound {
+		return nil
 	}
-	return storage.Save(s.filePath, s.logs)
+	return err
+}
+
+func (s *Service) saveLocked() error {
+	if s.store == nil {
+		return nil
+	}
+	return s.store.Save("audit_logs", s.logs)
 }

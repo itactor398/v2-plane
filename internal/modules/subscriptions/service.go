@@ -12,6 +12,7 @@ import (
 )
 
 type ClientProfile struct {
+	ID          int64    `json:"id"`
 	Name        string   `json:"name"`
 	ClientType  string   `json:"client_type"`
 	Enabled     bool     `json:"enabled"`
@@ -27,7 +28,8 @@ type UserSubscription struct {
 
 type Service struct {
 	mu       sync.RWMutex
-	filePath string
+	store    storage.Store
+	nextID   int64
 	users    map[string]UserSubscription
 	profiles []ClientProfile
 }
@@ -37,14 +39,15 @@ type persisted struct {
 	Profiles []ClientProfile             `json:"profiles"`
 }
 
-func NewService(filePath string) *Service {
+func NewService(store storage.Store) *Service {
 	s := &Service{
-		filePath: filePath,
-		users:    map[string]UserSubscription{},
+		store:  store,
+		nextID: 4,
+		users:  map[string]UserSubscription{},
 		profiles: []ClientProfile{
-			{Name: "Clash Meta 标准", ClientType: "clash", Enabled: true, Rules: []string{"默认规则", "企业内网直连"}, Description: "适用于 Clash Meta / Mihomo"},
-			{Name: "sing-box 标准", ClientType: "singbox", Enabled: true, Rules: []string{"默认规则", "企业内网直连"}, Description: "适用于 sing-box"},
-			{Name: "v2rayN 标准", ClientType: "v2ray", Enabled: true, Rules: []string{"默认规则"}, Description: "适用于 v2rayN / v2rayNG"},
+			{ID: 1, Name: "Clash Meta 标准", ClientType: "clash", Enabled: true, Rules: []string{"默认规则", "企业内网直连"}, Description: "适用于 Clash Meta / Mihomo"},
+			{ID: 2, Name: "sing-box 标准", ClientType: "singbox", Enabled: true, Rules: []string{"默认规则", "企业内网直连"}, Description: "适用于 sing-box"},
+			{ID: 3, Name: "v2rayN 标准", ClientType: "v2ray", Enabled: true, Rules: []string{"默认规则"}, Description: "适用于 v2rayN / v2rayNG"},
 		},
 	}
 	_ = s.load()
@@ -83,13 +86,68 @@ func (s *Service) CreateProfile(name, clientType, description string, rules []st
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.profiles = append(s.profiles, ClientProfile{
+		ID:          s.nextID,
 		Name:        name,
 		ClientType:  clientType,
 		Enabled:     true,
 		Rules:       rules,
 		Description: description,
 	})
+	s.nextID++
 	return s.saveLocked()
+}
+
+func (s *Service) UpdateProfile(id int64, name, clientType, description string, rules []string, enabled bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.profiles {
+		if s.profiles[i].ID == id {
+			s.profiles[i].Name = name
+			s.profiles[i].ClientType = clientType
+			s.profiles[i].Description = description
+			s.profiles[i].Rules = rules
+			s.profiles[i].Enabled = enabled
+			return s.saveLocked()
+		}
+	}
+	return fmt.Errorf("profile not found")
+}
+
+func (s *Service) DeleteProfile(id int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.profiles {
+		if s.profiles[i].ID == id {
+			s.profiles = append(s.profiles[:i], s.profiles[i+1:]...)
+			return s.saveLocked()
+		}
+	}
+	return fmt.Errorf("profile not found")
+}
+
+func (s *Service) ProfileByID(id int64) *ClientProfile {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, profile := range s.profiles {
+		if profile.ID == id {
+			copyProfile := profile
+			return &copyProfile
+		}
+	}
+	return nil
+}
+
+func (s *Service) ListUserSubscriptions(baseURL string) []UserSubscription {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]UserSubscription, 0, len(s.users))
+	for email, sub := range s.users {
+		sub.URLs = s.buildURLs(sub.Token, baseURL)
+		s.users[email] = sub
+		out = append(out, sub)
+	}
+	_ = s.saveLocked()
+	return out
 }
 
 func (s *Service) GetByToken(token string) *UserSubscription {
@@ -122,7 +180,13 @@ func (s *Service) RenderProfile(token, clientType string) string {
 
 func (s *Service) load() error {
 	var data persisted
-	if err := storage.Load(s.filePath, &data); err != nil {
+	if s.store == nil {
+		return nil
+	}
+	if err := s.store.Load("subscriptions", &data); err != nil {
+		if err == storage.ErrNotFound {
+			return nil
+		}
 		return err
 	}
 	if data.Users != nil {
@@ -131,11 +195,19 @@ func (s *Service) load() error {
 	if len(data.Profiles) > 0 {
 		s.profiles = data.Profiles
 	}
+	for _, profile := range s.profiles {
+		if profile.ID >= s.nextID {
+			s.nextID = profile.ID + 1
+		}
+	}
 	return nil
 }
 
 func (s *Service) saveLocked() error {
-	return storage.Save(s.filePath, persisted{
+	if s.store == nil {
+		return nil
+	}
+	return s.store.Save("subscriptions", persisted{
 		Users:    s.users,
 		Profiles: s.profiles,
 	})

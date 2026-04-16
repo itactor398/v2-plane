@@ -105,6 +105,23 @@
       font-size: 14px;
       font-weight: 600;
     }
+    .flash {
+      margin-bottom: 16px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+    .flash-notice {
+      color: var(--ok);
+      background: rgba(4,120,87,0.08);
+      border: 1px solid rgba(4,120,87,0.18);
+    }
+    .flash-error {
+      color: var(--danger);
+      background: rgba(180,35,24,0.08);
+      border: 1px solid rgba(180,35,24,0.18);
+    }
     .layout {
       display: grid;
       grid-template-columns: 300px 1fr;
@@ -211,6 +228,7 @@
       justify-content: flex-end;
     }
     .btn,
+    .btn-secondary,
     .btn-primary,
     .btn-danger,
     .text-btn {
@@ -232,6 +250,10 @@
       background: #111827;
       border-color: #111827;
       color: #fff;
+    }
+    .btn-secondary {
+      background: #fff;
+      color: var(--ink);
     }
     .btn-danger {
       color: var(--danger);
@@ -455,6 +477,13 @@
       </div>
     </div>
 
+    {{ if .Notice }}
+    <div class="flash flash-notice">{{ .Notice }}</div>
+    {{ end }}
+    {{ if .Error }}
+    <div class="flash flash-error">{{ .Error }}</div>
+    {{ end }}
+
     <section class="layout">
       <aside class="tree">
         <div class="tree-head">
@@ -463,7 +492,7 @@
         </div>
         <div class="tree-body">
           {{ range .Tree }}
-          <div class="tree-node {{ if .Current }}current{{ end }}" data-ou-name="{{ .Name }}" style="padding-left: {{ add 12 (mul .Level 18) }}px;">
+          <div class="tree-node {{ if .Current }}current{{ end }}" data-ou-name="{{ .Name }}" data-dn="{{ .DN }}" style="padding-left: {{ add 12 (mul .Level 18) }}px;">
             <span class="tree-dot"></span>
             <span>{{ .Name }}</span>
           </div>
@@ -506,7 +535,7 @@
             </thead>
             <tbody id="rule-table">
               {{ range .Rules }}
-              <tr class="{{ if .Selected }}selected{{ end }}" data-name="{{ .Name }}" data-match-type="{{ .MatchType }}" data-targets="{{ range $i, $v := .MatchTargets }}{{ if $i }}; {{ end }}{{ $v }}{{ end }}" data-policy="{{ .Policy }}">
+              <tr class="{{ if .Selected }}selected{{ end }}" data-id="{{ .ID }}" data-name="{{ .Name }}" data-match-type="{{ .MatchType }}" data-targets="{{ range $i, $v := .MatchTargets }}{{ if $i }}; {{ end }}{{ $v }}{{ end }}" data-policy="{{ .Policy }}" data-enabled="{{ if .Enabled }}true{{ else }}false{{ end }}">
                 <td>{{ .Name }}</td>
                 <td>
                   <span class="badge badge-match">{{ .MatchType }}</span>
@@ -542,38 +571,48 @@
         <h3>添加规则</h3>
         <button class="text-btn" type="button" data-close>关闭</button>
       </div>
-      <div class="dialog-body">
-        <div class="form-grid">
-          <div class="field">
-            <label>规则名称</label>
-            <input type="text" value="">
+      <form method="post" action="/admin/permissions/create">
+        <div class="dialog-body">
+          <input type="hidden" name="selected_dn" class="selected-dn-input" value="{{ .SelectedOUDN }}">
+          <div class="form-grid">
+            <div class="field">
+              <label>规则名称</label>
+              <input type="text" name="name" value="">
+            </div>
+            <div class="field">
+              <label>匹配类型</label>
+              <select name="match_type" id="create-match-type">
+                <option>OU</option>
+                <option>用户组</option>
+                <option>用户</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>权限策略</label>
+              <select name="policy">
+                <option>管理员</option>
+                <option>允许登录</option>
+                <option>拒绝登录</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>状态</label>
+              <select name="enabled">
+                <option value="true">已启用</option>
+                <option value="false">已停用</option>
+              </select>
+            </div>
+            <div class="field" style="grid-column: 1 / -1;">
+              <label>匹配目标</label>
+              <textarea id="create-targets" name="match_value">{{ .SelectedOUDN }}</textarea>
+            </div>
           </div>
-          <div class="field">
-            <label>匹配类型</label>
-            <select>
-              <option>OU</option>
-              <option>用户组</option>
-              <option>用户</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>权限策略</label>
-            <select>
-              <option>管理员</option>
-              <option>允许登录</option>
-              <option>拒绝登录</option>
-            </select>
-          </div>
-          <div class="field" style="grid-column: 1 / -1;">
-            <label>匹配目标</label>
-            <textarea>{{ .SelectedOUDN }}</textarea>
+          <div class="dialog-actions">
+            <button class="btn-secondary" type="button" data-close>取消</button>
+            <button class="btn-primary" type="submit">保存</button>
           </div>
         </div>
-        <div class="dialog-actions">
-          <button class="btn-secondary" type="button" data-close>取消</button>
-          <button class="btn-primary" type="button" data-close>保存</button>
-        </div>
-      </div>
+      </form>
     </div>
   </div>
 
@@ -583,38 +622,49 @@
         <h3>编辑规则</h3>
         <button class="text-btn" type="button" data-close>关闭</button>
       </div>
-      <div class="dialog-body">
-        <div class="form-grid">
-          <div class="field">
-            <label>规则名称</label>
-            <input id="edit-name" type="text" value="">
+      <form method="post" action="/admin/permissions/update">
+        <div class="dialog-body">
+          <input id="edit-id" type="hidden" name="rule_id">
+          <input type="hidden" name="selected_dn" class="selected-dn-input" value="{{ .SelectedOUDN }}">
+          <div class="form-grid">
+            <div class="field">
+              <label>规则名称</label>
+              <input id="edit-name" name="name" type="text" value="">
+            </div>
+            <div class="field">
+              <label>匹配类型</label>
+              <select id="edit-match-type" name="match_type">
+                <option>OU</option>
+                <option>用户组</option>
+                <option>用户</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>权限策略</label>
+              <select id="edit-policy" name="policy">
+                <option>管理员</option>
+                <option>允许登录</option>
+                <option>拒绝登录</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>状态</label>
+              <select id="edit-enabled" name="enabled">
+                <option value="true">已启用</option>
+                <option value="false">已停用</option>
+              </select>
+            </div>
+            <div class="field" style="grid-column: 1 / -1;">
+              <label>匹配目标</label>
+              <textarea id="edit-targets" name="match_value"></textarea>
+            </div>
           </div>
-          <div class="field">
-            <label>匹配类型</label>
-            <select id="edit-match-type">
-              <option>OU</option>
-              <option>用户组</option>
-              <option>用户</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>权限策略</label>
-            <select id="edit-policy">
-              <option>管理员</option>
-              <option>允许登录</option>
-              <option>拒绝登录</option>
-            </select>
-          </div>
-          <div class="field" style="grid-column: 1 / -1;">
-            <label>匹配目标</label>
-            <textarea id="edit-targets"></textarea>
+          <div class="dialog-actions">
+            <button class="btn-secondary" type="button" data-close>取消</button>
+            <button class="btn-primary" type="submit">保存</button>
           </div>
         </div>
-        <div class="dialog-actions">
-          <button class="btn-secondary" type="button" data-close>取消</button>
-          <button class="btn-primary" type="button" data-close>保存</button>
-        </div>
-      </div>
+      </form>
     </div>
   </div>
 
@@ -650,6 +700,11 @@
     </div>
   </div>
 
+  <form id="delete-rule-form" method="post" action="/admin/permissions/delete" style="display:none;">
+    <input id="delete-id" type="hidden" name="rule_id">
+    <input type="hidden" name="selected_dn" class="selected-dn-input" value="{{ .SelectedOUDN }}">
+  </form>
+
   <script>
     const rows = Array.from(document.querySelectorAll('#rule-table tr'));
     const treeNodes = Array.from(document.querySelectorAll('.tree-node'));
@@ -658,8 +713,12 @@
     const viewButton = document.getElementById('view-btn');
     const editButton = document.getElementById('edit-btn');
     const deleteButton = document.getElementById('delete-btn');
+    const createTargets = document.getElementById('create-targets');
+    const createMatchType = document.getElementById('create-match-type');
     const selectedOUName = document.getElementById('selected-ou-name');
     const selectedOUDN = document.getElementById('selected-ou-dn');
+    const selectedDNInputs = Array.from(document.querySelectorAll('.selected-dn-input'));
+    const deleteForm = document.getElementById('delete-rule-form');
     let selectedRow = document.querySelector('#rule-table tr.selected') || rows[0];
 
     function selectRow(row) {
@@ -671,10 +730,12 @@
     function selectedData() {
       if (!selectedRow) return null;
       return {
+        id: selectedRow.dataset.id,
         name: selectedRow.dataset.name,
         matchType: selectedRow.dataset.matchType,
         targets: selectedRow.dataset.targets,
         policy: selectedRow.dataset.policy,
+        enabled: selectedRow.dataset.enabled,
       };
     }
 
@@ -688,8 +749,15 @@
         treeNodes.forEach((item) => item.classList.remove('current'));
         node.classList.add('current');
         const ouName = node.dataset.ouName;
+        const dn = node.dataset.dn;
         selectedOUName.textContent = ouName;
-        selectedOUDN.textContent = `OU=${ouName},DC=company,DC=com`;
+        selectedOUDN.textContent = dn;
+        selectedDNInputs.forEach((input) => {
+          input.value = dn;
+        });
+        if (createMatchType.value === 'OU') {
+          createTargets.value = dn;
+        }
       });
     });
 
@@ -711,9 +779,11 @@
     function openEdit() {
       const data = selectedData();
       if (!data) return;
+      document.getElementById('edit-id').value = data.id;
       document.getElementById('edit-name').value = data.name;
       document.getElementById('edit-match-type').value = data.matchType;
       document.getElementById('edit-policy').value = data.policy;
+      document.getElementById('edit-enabled').value = data.enabled;
       document.getElementById('edit-targets').value = data.targets;
       openModal('edit-rule');
     }
@@ -734,10 +804,17 @@
 
     viewButton.addEventListener('click', openView);
     editButton.addEventListener('click', openEdit);
+    createMatchType.addEventListener('change', () => {
+      if (createMatchType.value === 'OU' && !createTargets.value.trim()) {
+        createTargets.value = selectedOUDN.textContent;
+      }
+    });
     deleteButton.addEventListener('click', () => {
       const data = selectedData();
       if (!data) return;
-      window.alert('演示模式：删除规则 -> ' + data.name);
+      if (!window.confirm('确认删除规则：' + data.name + '？')) return;
+      document.getElementById('delete-id').value = data.id;
+      deleteForm.submit();
     });
 
     if (selectedRow) {

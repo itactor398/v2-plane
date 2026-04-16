@@ -2,38 +2,63 @@ package app
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
+	_ "github.com/lib/pq"
+	_ "modernc.org/sqlite"
+
+	"v2-plane/internal/config"
 	"v2-plane/internal/httpserver"
 	"v2-plane/internal/modules/audit"
 	"v2-plane/internal/modules/auth"
 	"v2-plane/internal/modules/permissions"
 	"v2-plane/internal/modules/subscriptions"
 	"v2-plane/internal/modules/users"
+	"v2-plane/internal/storage"
 )
 
 type App struct {
 	httpServer *http.Server
+	db         *sql.DB
+	startupErr error
 }
 
 func New() *App {
+	cfgPath := filepath.Join(".", "config", "control-plane.yaml")
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		return &App{startupErr: err}
+	}
+	cfgManager := config.NewManager(cfgPath, cfg)
+
 	dataDir := filepath.Join(".", "data")
 	_ = os.MkdirAll(dataDir, 0o755)
 
-	userService := users.NewService(filepath.Join(dataDir, "users.json"))
-	authService := auth.NewService(userService)
-	permissionService := permissions.NewService(filepath.Join(dataDir, "permissions.json"))
-	subscriptionService := subscriptions.NewService(filepath.Join(dataDir, "subscriptions.json"))
-	auditService := audit.NewService(filepath.Join(dataDir, "audit_logs.json"))
+	fileStore := storage.NewFileStore(dataDir)
+	stateStore, db, err := newStateStore(cfg, fileStore)
+	if err != nil {
+		return &App{startupErr: err}
+	}
 
-	handler := httpserver.New(authService, userService, permissionService, subscriptionService, auditService)
+	userService := users.NewService(stateStore)
+	permissionService := permissions.NewService(stateStore)
+	authService := auth.NewService(userService, permissionService)
+	subscriptionService := subscriptions.NewService(stateStore)
+	auditService := audit.NewService(stateStore)
+
+	handler := httpserver.New(cfgManager, authService, userService, permissionService, subscriptionService, auditService)
 
 	return &App{
+		db: db,
 		httpServer: &http.Server{
-			Addr:              "0.0.0.0:9090",
+			Addr:              cfg.Server.Listen,
 			Handler:           handler,
 			ReadHeaderTimeout: 5 * time.Second,
 		},
@@ -41,6 +66,10 @@ func New() *App {
 }
 
 func (a *App) Run(ctx context.Context) error {
+	if a.startupErr != nil {
+		return a.startupErr
+	}
+
 	go func() {
 		<-ctx.Done()
 		_ = a.httpServer.Shutdown(context.Background())
@@ -54,5 +83,138 @@ func (a *App) Run(ctx context.Context) error {
 }
 
 func (a *App) Shutdown(ctx context.Context) error {
-	return a.httpServer.Shutdown(ctx)
+	var firstErr error
+	if a.httpServer != nil {
+		if err := a.httpServer.Shutdown(ctx); err != nil && err != http.ErrServerClosed {
+			firstErr = err
+		}
+	}
+	if a.db != nil {
+		if err := a.db.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+func newStateStore(cfg config.Config, fallback *storage.FileStore) (storage.Store, *sql.DB, error) {
+	if !cfg.Database.Enabled {
+		return fallback, nil, nil
+	}
+
+	driver := strings.ToLower(strings.TrimSpace(cfg.Database.Driver))
+	if driver == "" {
+		driver = "sqlite"
+	}
+
+	switch driver {
+	case "sqlite", "sqlite3":
+		return newSQLiteStateStore(cfg, fallback)
+	case "postgres", "postgresql":
+		return newPostgresStateStore(cfg, fallback)
+	default:
+		return nil, nil, fmt.Errorf("unsupported database driver: %s", cfg.Database.Driver)
+	}
+}
+
+func newSQLiteStateStore(cfg config.Config, fallback *storage.FileStore) (storage.Store, *sql.DB, error) {
+	path := strings.TrimSpace(cfg.Database.SQLitePath)
+	if path == "" {
+		path = "./data/control-plane.db"
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, nil, err
+	}
+
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := db.PingContext(ctx); err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
+
+	sqliteStore, err := storage.NewSQLiteStore(ctx, db)
+	if err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
+	if err := bootstrapStateStore(fallback, sqliteStore); err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
+	return sqliteStore, db, nil
+}
+
+func newPostgresStateStore(cfg config.Config, fallback *storage.FileStore) (storage.Store, *sql.DB, error) {
+	db, err := sql.Open("postgres", postgresDSN(cfg.Database))
+	if err != nil {
+		return nil, nil, err
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := db.PingContext(ctx); err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
+
+	pgStore, err := storage.NewPostgresStore(ctx, db)
+	if err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
+	if err := bootstrapStateStore(fallback, pgStore); err != nil {
+		_ = db.Close()
+		return nil, nil, err
+	}
+	return pgStore, db, nil
+}
+
+func bootstrapStateStore(src storage.Store, dst storage.Store) error {
+	keys := []string{"users", "permissions", "subscriptions", "audit_logs"}
+	for _, key := range keys {
+		var existing json.RawMessage
+		err := dst.Load(key, &existing)
+		switch err {
+		case nil:
+			continue
+		case storage.ErrNotFound:
+		default:
+			return err
+		}
+
+		var payload json.RawMessage
+		if err := src.Load(key, &payload); err != nil {
+			if err == storage.ErrNotFound {
+				continue
+			}
+			return err
+		}
+		if len(payload) == 0 {
+			continue
+		}
+		if err := dst.Save(key, payload); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func postgresDSN(cfg config.DatabaseConfig) string {
+	return fmt.Sprintf(
+		"host=%s port=%d dbname=%s user=%s password=%s sslmode=%s",
+		cfg.Host,
+		cfg.Port,
+		cfg.Database,
+		cfg.Username,
+		cfg.Password,
+		cfg.SSLMode,
+	)
 }

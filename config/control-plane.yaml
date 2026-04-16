@@ -1,0 +1,29 @@
+server:
+  listen: "0.0.0.0:9090"
+  public_base_url: "http://127.0.0.1:9090"
+
+database:
+  enabled: true
+  driver: "sqlite"
+  sqlite_path: "./data/control-plane.db"
+  host: "127.0.0.1"
+  port: 5432
+  database: "enterprise_control_plane"
+  username: "control_plane"
+  password: "ChangeMe"
+  sslmode: "disable"
+
+auth:
+  ldap_enabled: true
+  oidc_enabled: true
+  default_policy: "deny"
+  ldap:
+    host: "ad.company.com:636"
+    base_dn: "OU=Employees,DC=company,DC=com"
+    bind_dn: "CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com"
+    login_field: "sAMAccountName"
+  oidc:
+    issuer: "https://sso.company.com"
+    client_id: "v2-plane"
+    redirect_uri: "https://panel.company.com/_auth/callback/enterprise"
+    email_claim: "email"

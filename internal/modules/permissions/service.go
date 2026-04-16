@@ -2,12 +2,21 @@ package permissions
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
 	"v2-plane/internal/storage"
+)
+
+const (
+	MatchTypeOU    = "OU"
+	MatchTypeGroup = "用户组"
+	MatchTypeUser  = "用户"
+
+	PolicyAdmin = "管理员"
+	PolicyAllow = "允许登录"
+	PolicyDeny  = "拒绝登录"
 )
 
 type DirectoryNode struct {
@@ -18,30 +27,44 @@ type DirectoryNode struct {
 }
 
 type Rule struct {
-	ID         int64
-	Name       string
-	MatchType  string
-	Targets    []string
-	Policy     string
-	Enabled    bool
+	ID        int64
+	Name      string
+	MatchType string
+	Targets   []string
+	Policy    string
+	Enabled   bool
+}
+
+type Identity struct {
+	Email    string
+	UserName string
+	OUDN     string
+	GroupDNs []string
+}
+
+type Decision struct {
+	Allowed      bool
+	IsAdmin      bool
+	Reason       string
+	MatchedRules []Rule
 }
 
 type Service struct {
-	mu      sync.RWMutex
-	nextID  int64
-	nodes   []DirectoryNode
-	rules   []Rule
-	filePath string
+	mu     sync.RWMutex
+	nextID int64
+	nodes  []DirectoryNode
+	rules  []Rule
+	store  storage.Store
 }
 
 type persisted struct {
 	Rules []Rule `json:"rules"`
 }
 
-func NewService(filePath string) *Service {
+func NewService(store storage.Store) *Service {
 	s := &Service{
 		nextID: 6,
-		filePath: filePath,
+		store:  store,
 		nodes: []DirectoryNode{
 			{Name: "Company", Depth: 0, DN: "DC=company,DC=com"},
 			{Name: "Employees", Depth: 1, DN: "OU=Employees,DC=company,DC=com"},
@@ -65,6 +88,65 @@ func NewService(filePath string) *Service {
 
 func (s *Service) DefaultPolicy() string {
 	return "未命中任何规则组时拒绝登录"
+}
+
+func (s *Service) Evaluate(identity Identity) Decision {
+	s.mu.RLock()
+	rules := make([]Rule, len(s.rules))
+	copy(rules, s.rules)
+	s.mu.RUnlock()
+
+	identity = normalizeIdentity(identity)
+	if identity.Email == "" {
+		return Decision{
+			Allowed: false,
+			Reason:  s.DefaultPolicy(),
+		}
+	}
+
+	var denyMatches []Rule
+	var adminMatches []Rule
+	var allowMatches []Rule
+	for _, rule := range rules {
+		if !rule.Enabled || !matchesRule(rule, identity) {
+			continue
+		}
+		switch normalizePolicy(rule.Policy) {
+		case PolicyDeny:
+			denyMatches = append(denyMatches, rule)
+		case PolicyAdmin:
+			adminMatches = append(adminMatches, rule)
+		case PolicyAllow:
+			allowMatches = append(allowMatches, rule)
+		}
+	}
+
+	if len(denyMatches) > 0 {
+		return Decision{
+			Allowed:      false,
+			Reason:       "命中拒绝规则：" + joinRuleNames(denyMatches),
+			MatchedRules: denyMatches,
+		}
+	}
+	if len(adminMatches) > 0 {
+		return Decision{
+			Allowed:      true,
+			IsAdmin:      true,
+			Reason:       "命中管理员规则：" + joinRuleNames(adminMatches),
+			MatchedRules: adminMatches,
+		}
+	}
+	if len(allowMatches) > 0 {
+		return Decision{
+			Allowed:      true,
+			Reason:       "命中允许规则：" + joinRuleNames(allowMatches),
+			MatchedRules: allowMatches,
+		}
+	}
+	return Decision{
+		Allowed: false,
+		Reason:  s.DefaultPolicy(),
+	}
 }
 
 func (s *Service) Tree(selectedDN string) []DirectoryNode {
@@ -115,38 +197,48 @@ func (s *Service) RuleByID(id int64) *Rule {
 	return nil
 }
 
-func (s *Service) Create(name, matchType, matchValue, policy string) error {
+func (s *Service) Create(name, matchType, matchValue, policy string, enabled bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if strings.TrimSpace(name) == "" || strings.TrimSpace(matchType) == "" || strings.TrimSpace(matchValue) == "" || strings.TrimSpace(policy) == "" {
-		return fmt.Errorf("name, match type, match value and policy are required")
+	matchType = normalizeMatchType(matchType)
+	policy = normalizePolicy(policy)
+	targets := splitTargets(matchValue)
+	if strings.TrimSpace(name) == "" || matchType == "" || len(targets) == 0 || policy == "" {
+		return fmt.Errorf("规则名称、匹配类型、匹配目标和权限策略不能为空")
 	}
 	rule := Rule{
 		ID:        s.nextID,
 		Name:      name,
 		MatchType: matchType,
-		Targets:   splitTargets(matchValue),
+		Targets:   targets,
 		Policy:    policy,
-		Enabled:   true,
+		Enabled:   enabled,
 	}
 	s.nextID++
 	s.rules = append(s.rules, rule)
 	return s.saveLocked()
 }
 
-func (s *Service) Update(id int64, name, matchType, matchValue, policy string) error {
+func (s *Service) Update(id int64, name, matchType, matchValue, policy string, enabled bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	matchType = normalizeMatchType(matchType)
+	policy = normalizePolicy(policy)
+	targets := splitTargets(matchValue)
+	if strings.TrimSpace(name) == "" || matchType == "" || len(targets) == 0 || policy == "" {
+		return fmt.Errorf("规则名称、匹配类型、匹配目标和权限策略不能为空")
+	}
 	for i := range s.rules {
 		if s.rules[i].ID == id {
 			s.rules[i].Name = name
 			s.rules[i].MatchType = matchType
-			s.rules[i].Targets = splitTargets(matchValue)
+			s.rules[i].Targets = targets
 			s.rules[i].Policy = policy
+			s.rules[i].Enabled = enabled
 			return s.saveLocked()
 		}
 	}
-	return fmt.Errorf("rule not found")
+	return fmt.Errorf("规则不存在")
 }
 
 func (s *Service) Delete(id int64) error {
@@ -158,15 +250,20 @@ func (s *Service) Delete(id int64) error {
 			return s.saveLocked()
 		}
 	}
-	return fmt.Errorf("rule not found")
+	return fmt.Errorf("规则不存在")
 }
 
 func splitTargets(raw string) []string {
-	parts := strings.Split(raw, ";")
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ';' || r == '；' || r == '\n' || r == '\r'
+	})
 	out := make([]string, 0, len(parts))
 	for _, part := range parts {
 		part = strings.TrimSpace(part)
-		if part != "" {
+		if part == "" {
+			continue
+		}
+		if !slices.Contains(out, part) {
 			out = append(out, part)
 		}
 	}
@@ -175,7 +272,13 @@ func splitTargets(raw string) []string {
 
 func (s *Service) load() error {
 	var data persisted
-	if err := storage.Load(s.filePath, &data); err != nil {
+	if s.store == nil {
+		return nil
+	}
+	if err := s.store.Load("permissions", &data); err != nil {
+		if err == storage.ErrNotFound {
+			return nil
+		}
 		return err
 	}
 	if len(data.Rules) > 0 {
@@ -194,11 +297,100 @@ func (s *Service) load() error {
 }
 
 func (s *Service) saveLocked() error {
-	if s.filePath == "" {
+	if s.store == nil {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(s.filePath), 0o755); err != nil {
-		return err
+	return s.store.Save("permissions", persisted{Rules: s.rules})
+}
+
+func normalizeIdentity(identity Identity) Identity {
+	identity.Email = strings.ToLower(strings.TrimSpace(identity.Email))
+	identity.UserName = strings.TrimSpace(identity.UserName)
+	identity.OUDN = canonicalDN(identity.OUDN)
+	for i := range identity.GroupDNs {
+		identity.GroupDNs[i] = canonicalDN(identity.GroupDNs[i])
 	}
-	return storage.Save(s.filePath, persisted{Rules: s.rules})
+	return identity
+}
+
+func matchesRule(rule Rule, identity Identity) bool {
+	matchType := normalizeMatchType(rule.MatchType)
+	for _, target := range rule.Targets {
+		target = strings.TrimSpace(target)
+		if target == "" {
+			continue
+		}
+		switch matchType {
+		case MatchTypeOU:
+			if matchesOU(identity.OUDN, target) {
+				return true
+			}
+		case MatchTypeGroup:
+			if matchesGroup(identity.GroupDNs, target) {
+				return true
+			}
+		case MatchTypeUser:
+			if strings.EqualFold(identity.Email, strings.ToLower(target)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func matchesOU(identityDN, targetDN string) bool {
+	identityDN = canonicalDN(identityDN)
+	targetDN = canonicalDN(targetDN)
+	if identityDN == "" || targetDN == "" {
+		return false
+	}
+	return identityDN == targetDN || strings.HasSuffix(identityDN, ","+targetDN)
+}
+
+func matchesGroup(groups []string, targetDN string) bool {
+	targetDN = canonicalDN(targetDN)
+	for _, group := range groups {
+		if canonicalDN(group) == targetDN {
+			return true
+		}
+	}
+	return false
+}
+
+func joinRuleNames(rules []Rule) string {
+	names := make([]string, 0, len(rules))
+	for _, rule := range rules {
+		names = append(names, strings.TrimSpace(rule.Name))
+	}
+	return strings.Join(names, "、")
+}
+
+func normalizeMatchType(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "ou":
+		return MatchTypeOU
+	case "group", "groups", "用户组":
+		return MatchTypeGroup
+	case "user", "users", "用户":
+		return MatchTypeUser
+	default:
+		return strings.TrimSpace(value)
+	}
+}
+
+func normalizePolicy(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "admin", "管理员":
+		return PolicyAdmin
+	case "allow", "allow_login", "允许", "允许登录":
+		return PolicyAllow
+	case "deny", "deny_login", "拒绝", "拒绝登录":
+		return PolicyDeny
+	default:
+		return strings.TrimSpace(value)
+	}
+}
+
+func canonicalDN(value string) string {
+	return strings.ToUpper(strings.TrimSpace(value))
 }

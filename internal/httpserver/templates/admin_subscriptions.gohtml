@@ -5,7 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ .Title }}</title>
   <style>
-    :root { --bg:#f5f6f8; --panel:#ffffff; --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb; --soft:#f3f4f6; --shadow:0 14px 34px rgba(15,23,42,0.06); }
+    :root {
+      --bg:#f5f6f8; --panel:#ffffff; --ink:#1f2937; --muted:#6b7280;
+      --line:#e5e7eb; --soft:#f3f4f6; --shadow:0 14px 34px rgba(15,23,42,0.06);
+    }
     * { box-sizing:border-box; }
     body { margin:0; font-family:"Avenir Next","Segoe UI","PingFang SC","Noto Sans SC","Helvetica Neue",sans-serif; color:var(--ink); background:var(--bg); }
     .sidebar { position:fixed; top:0; left:0; bottom:0; width:240px; padding:28px 18px; background:#fff; border-right:1px solid var(--line); }
@@ -19,7 +22,8 @@
     .topbar p { margin:6px 0 0; color:var(--muted); font-size:14px; }
     .topbar-actions { display:flex; gap:10px; }
     .topbar-actions a { display:inline-flex; align-items:center; justify-content:center; min-height:40px; padding:0 14px; border-radius:12px; border:1px solid var(--line); background:#fff; color:var(--ink); text-decoration:none; font-size:14px; font-weight:600; }
-    .card { background:var(--panel); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow); overflow:hidden; margin-bottom:16px; }
+    .grid { display:grid; gap:16px; }
+    .card { background:var(--panel); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow); overflow:hidden; }
     .card-head { display:flex; justify-content:space-between; align-items:center; padding:18px 20px; border-bottom:1px solid var(--line); }
     .card-head h2 { margin:0; font-size:18px; }
     .meta { padding:18px 20px; color:var(--muted); font-size:14px; }
@@ -27,6 +31,23 @@
     th, td { padding:14px 16px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; font-size:14px; }
     th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; background:#fbfcfd; }
     tr:last-child td { border-bottom:0; }
+    .form { padding:20px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+    .field { display:grid; gap:6px; }
+    .field label { color:var(--muted); font-size:12px; font-weight:600; text-transform:uppercase; }
+    .field input, .field select, .field textarea { min-height:42px; padding:0 12px; border:1px solid var(--line); border-radius:12px; background:#fff; color:var(--ink); font-size:14px; outline:none; }
+    .field textarea { min-height:110px; padding:12px; resize:vertical; }
+    .actions { display:flex; justify-content:flex-end; gap:10px; padding:0 20px 20px; }
+    .actions button { min-height:40px; padding:0 14px; border-radius:12px; border:1px solid var(--line); background:#fff; color:var(--ink); font-size:14px; font-weight:600; cursor:pointer; }
+    .actions .primary { background:#111827; border-color:#111827; color:#fff; }
+    .token { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color:#145b7d; font-size:12px; word-break:break-all; }
+    @media (max-width: 760px) {
+      .sidebar { position:static; width:auto; border-right:0; border-bottom:1px solid var(--line); }
+      .content { margin-left:0; padding:18px; }
+      .topbar { flex-direction:column; align-items:flex-start; }
+      .form { grid-template-columns:1fr; }
+      .card { overflow-x:auto; }
+      table { min-width:920px; }
+    }
   </style>
 </head>
 <body>
@@ -51,10 +72,53 @@
       </div>
       <div class="topbar-actions"><a href="/logout">退出</a></div>
     </div>
+
     <section class="card">
       <div class="card-head"><h2>订阅地址规则</h2></div>
       <div class="meta">通用订阅地址格式：{{ .SampleAddress }}</div>
     </section>
+
+    <section class="card">
+      <div class="card-head"><h2>{{ if .SelectedProfile }}编辑模板{{ else }}新增模板{{ end }}</h2></div>
+      <form method="post" action="{{ if .SelectedProfile }}/admin/subscriptions/update{{ else }}/admin/subscriptions/create{{ end }}">
+        <div class="form">
+          {{ if .SelectedProfile }}<input type="hidden" name="profile_id" value="{{ .SelectedProfile.ID }}">{{ end }}
+          <div class="field">
+            <label>名称</label>
+            <input type="text" name="name" value="{{ if .SelectedProfile }}{{ .SelectedProfile.Name }}{{ end }}">
+          </div>
+          <div class="field">
+            <label>客户端类型</label>
+            <select name="client_type">
+              <option value="clash" {{ if and .SelectedProfile (eq .SelectedProfile.ClientType "clash") }}selected{{ end }}>clash</option>
+              <option value="singbox" {{ if and .SelectedProfile (eq .SelectedProfile.ClientType "singbox") }}selected{{ end }}>singbox</option>
+              <option value="v2ray" {{ if and .SelectedProfile (eq .SelectedProfile.ClientType "v2ray") }}selected{{ end }}>v2ray</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>状态</label>
+            <select name="enabled">
+              <option value="true" {{ if or (not .SelectedProfile) .SelectedProfile.Enabled }}selected{{ end }}>启用</option>
+              <option value="false" {{ if and .SelectedProfile (not .SelectedProfile.Enabled) }}selected{{ end }}>停用</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>说明</label>
+            <input type="text" name="description" value="{{ if .SelectedProfile }}{{ .SelectedProfile.Description }}{{ end }}">
+          </div>
+          <div class="field" style="grid-column:1 / -1;">
+            <label>规则（每行一条）</label>
+            <textarea name="rules">{{ if .SelectedProfile }}{{ range .SelectedProfile.Rules }}{{ . }}
+{{ end }}{{ end }}</textarea>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="button" onclick="window.location.href='/admin/subscriptions'">取消</button>
+          <button class="primary" type="submit">保存</button>
+        </div>
+      </form>
+    </section>
+
     <section class="card">
       <div class="card-head"><h2>客户端模板</h2></div>
       <table>
@@ -65,6 +129,7 @@
             <th>状态</th>
             <th>规则</th>
             <th>说明</th>
+            <th>操作</th>
           </tr>
         </thead>
         <tbody>
@@ -75,6 +140,44 @@
             <td>{{ if .Enabled }}已启用{{ else }}已停用{{ end }}</td>
             <td>{{ join .Rules " / " }}</td>
             <td>{{ .Description }}</td>
+            <td>
+              <form method="get" action="/admin/subscriptions" style="display:inline;">
+                <input type="hidden" name="profile_id" value="{{ .ID }}">
+                <button type="submit">编辑</button>
+              </form>
+              <form method="post" action="/admin/subscriptions/delete" style="display:inline;">
+                <input type="hidden" name="profile_id" value="{{ .ID }}">
+                <button type="submit">删除</button>
+              </form>
+            </td>
+          </tr>
+          {{ end }}
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>用户订阅清单</h2></div>
+      <table>
+        <thead>
+          <tr>
+            <th>用户邮箱</th>
+            <th>Token</th>
+            <th>通用订阅</th>
+            <th>Clash</th>
+            <th>sing-box</th>
+            <th>v2ray</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{ range .UserSubscriptions }}
+          <tr>
+            <td>{{ .Email }}</td>
+            <td><span class="token">{{ .Token }}</span></td>
+            <td><span class="token">{{ index .URLs "universal" }}</span></td>
+            <td><span class="token">{{ index .URLs "clash" }}</span></td>
+            <td><span class="token">{{ index .URLs "singbox" }}</span></td>
+            <td><span class="token">{{ index .URLs "v2ray" }}</span></td>
           </tr>
           {{ end }}
         </tbody>

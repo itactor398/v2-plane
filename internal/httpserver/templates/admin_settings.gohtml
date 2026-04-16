@@ -100,6 +100,23 @@
       font-size: 14px;
       font-weight: 600;
     }
+    .flash {
+      margin-bottom: 16px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+    .flash-notice {
+      color: #047857;
+      background: rgba(4,120,87,0.08);
+      border: 1px solid rgba(4,120,87,0.18);
+    }
+    .flash-error {
+      color: #b42318;
+      background: rgba(180,35,24,0.08);
+      border: 1px solid rgba(180,35,24,0.18);
+    }
     .grid {
       display: grid;
       gap: 16px;
@@ -118,6 +135,11 @@
     .card-head h2 {
       margin: 0;
       font-size: 18px;
+    }
+    .card-head p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 13px;
     }
     .form {
       padding: 20px;
@@ -146,6 +168,16 @@
       font-size: 14px;
       outline: none;
     }
+    .field select {
+      min-height: 42px;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+      color: var(--ink);
+      font-size: 14px;
+      outline: none;
+    }
     .actions {
       display: flex;
       justify-content: flex-end;
@@ -162,6 +194,11 @@
       font-size: 14px;
       font-weight: 600;
       cursor: pointer;
+    }
+    .actions .primary {
+      background: #111827;
+      border-color: #111827;
+      color: #fff;
     }
     @media (max-width: 760px) {
       .sidebar {
@@ -208,61 +245,145 @@
       </div>
     </div>
 
+    {{ if .Notice }}
+    <div class="flash flash-notice">{{ .Notice }}</div>
+    {{ end }}
+    {{ if .Error }}
+    <div class="flash flash-error">{{ .Error }}</div>
+    {{ end }}
+
     <div class="grid">
       <section class="card">
         <div class="card-head">
           <h2>LDAP 设置</h2>
+          <p>保存后重启生效</p>
         </div>
-        <div class="form">
-          <div class="field">
-            <label>LDAP 地址</label>
-            <input type="text" value="{{ .LDAPHost }}">
+        <form method="post" action="/admin/settings/save">
+          <input type="hidden" name="section" value="ldap">
+          <div class="form">
+            <div class="field">
+              <label>LDAP 开关</label>
+              <select name="enabled">
+                <option value="true" {{ if .LDAPEnabled }}selected{{ end }}>启用</option>
+                <option value="false" {{ if not .LDAPEnabled }}selected{{ end }}>停用</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>LDAP 地址</label>
+              <input type="text" name="ldap_host" value="{{ .LDAPHost }}">
+            </div>
+            <div class="field">
+              <label>Base DN</label>
+              <input type="text" name="ldap_base_dn" value="{{ .LDAPBaseDN }}">
+            </div>
+            <div class="field">
+              <label>Bind DN</label>
+              <input type="text" name="ldap_bind_dn" value="{{ .LDAPBindDN }}">
+            </div>
+            <div class="field">
+              <label>登录字段</label>
+              <input type="text" name="ldap_login_field" value="{{ .LDAPLoginField }}">
+            </div>
           </div>
-          <div class="field">
-            <label>Base DN</label>
-            <input type="text" value="{{ .LDAPBaseDN }}">
+          <div class="actions">
+            <button class="primary" type="submit">保存</button>
           </div>
-          <div class="field">
-            <label>Bind DN</label>
-            <input type="text" value="CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com">
-          </div>
-          <div class="field">
-            <label>登录字段</label>
-            <input type="text" value="sAMAccountName">
-          </div>
-        </div>
-        <div class="actions">
-          <button type="button">测试连接</button>
-          <button type="button">保存</button>
-        </div>
+        </form>
       </section>
 
       <section class="card">
         <div class="card-head">
           <h2>SSO 设置</h2>
+          <p>保存后重启生效</p>
         </div>
-        <div class="form">
-          <div class="field">
-            <label>OIDC Issuer</label>
-            <input type="text" value="{{ .OIDCIssuer }}">
+        <form method="post" action="/admin/settings/save">
+          <input type="hidden" name="section" value="oidc">
+          <div class="form">
+            <div class="field">
+              <label>SSO 开关</label>
+              <select name="enabled">
+                <option value="true" {{ if .OIDCEnabled }}selected{{ end }}>启用</option>
+                <option value="false" {{ if not .OIDCEnabled }}selected{{ end }}>停用</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>OIDC Issuer</label>
+              <input type="text" name="oidc_issuer" value="{{ .OIDCIssuer }}">
+            </div>
+            <div class="field">
+              <label>Client ID</label>
+              <input type="text" name="oidc_client_id" value="{{ .OIDCClientID }}">
+            </div>
+            <div class="field">
+              <label>Redirect URI</label>
+              <input type="text" name="oidc_redirect_uri" value="{{ .OIDCRedirect }}">
+            </div>
+            <div class="field">
+              <label>Email Claim</label>
+              <input type="text" name="oidc_email_claim" value="{{ .OIDCEmailClaim }}">
+            </div>
           </div>
-          <div class="field">
-            <label>Client ID</label>
-            <input type="text" value="{{ .OIDCClientID }}">
+          <div class="actions">
+            <button class="primary" type="submit">保存</button>
           </div>
-          <div class="field">
-            <label>Redirect URI</label>
-            <input type="text" value="https://panel.company.com/_auth/callback/enterprise">
-          </div>
-          <div class="field">
-            <label>Email Claim</label>
-            <input type="text" value="email">
-          </div>
+        </form>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>PostgreSQL 设置</h2>
+          <p>启用后会使用 PostgreSQL 持久化，保存后重启生效</p>
         </div>
-        <div class="actions">
-          <button type="button">测试连接</button>
-          <button type="button">保存</button>
-        </div>
+        <form method="post" action="/admin/settings/save">
+          <input type="hidden" name="section" value="database">
+          <div class="form">
+            <div class="field">
+              <label>数据库开关</label>
+              <select name="enabled">
+                <option value="true" {{ if .DBEnabled }}selected{{ end }}>启用</option>
+                <option value="false" {{ if not .DBEnabled }}selected{{ end }}>停用</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>驱动</label>
+              <select name="db_driver">
+                <option value="sqlite" {{ if eq .DBDriver "sqlite" }}selected{{ end }}>sqlite</option>
+                <option value="postgres" {{ if eq .DBDriver "postgres" }}selected{{ end }}>postgres</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>SQLite 文件</label>
+              <input type="text" name="db_sqlite_path" value="{{ .DBSQLitePath }}">
+            </div>
+            <div class="field">
+              <label>主机</label>
+              <input type="text" name="db_host" value="{{ .DBHost }}">
+            </div>
+            <div class="field">
+              <label>端口</label>
+              <input type="text" name="db_port" value="{{ .DBPort }}">
+            </div>
+            <div class="field">
+              <label>数据库名</label>
+              <input type="text" name="db_name" value="{{ .DBName }}">
+            </div>
+            <div class="field">
+              <label>用户名</label>
+              <input type="text" name="db_user" value="{{ .DBUser }}">
+            </div>
+            <div class="field">
+              <label>密码</label>
+              <input type="text" name="db_password" value="{{ .DBPassword }}">
+            </div>
+            <div class="field">
+              <label>SSL Mode</label>
+              <input type="text" name="db_sslmode" value="{{ .DBSSLMode }}">
+            </div>
+          </div>
+          <div class="actions">
+            <button class="primary" type="submit">保存</button>
+          </div>
+        </form>
       </section>
     </div>
   </main>
