@@ -20,6 +20,48 @@
     .sidebar { position: fixed; top: 0; left: 0; bottom: 0; width: 240px; padding: 28px 18px; background: #fff; border-right: 1px solid var(--line); }
     .brand { margin-bottom: 26px; padding: 0 10px; font-size: 14px; color: var(--muted); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
     .nav { display: grid; gap: 6px; }
+    .nav-collapsible {
+      display: grid;
+      gap: 6px;
+    }
+    .nav-collapsible summary {
+      list-style: none;
+    }
+    .nav-collapsible summary::-webkit-details-marker {
+      display: none;
+    }
+    .nav-group {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 44px;
+      padding: 0 12px;
+      color: var(--muted);
+      font-size: 14px;
+      font-weight: 600;
+      border-radius: 12px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .nav-group:hover {
+      background: var(--soft);
+      color: var(--ink);
+    }
+    .nav-group::after {
+      content: "▸";
+      font-size: 11px;
+      transition: transform 0.16s ease;
+    }
+    .nav-collapsible[open] .nav-group::after {
+      transform: rotate(90deg);
+    }
+    .nav-submenu { display: grid; gap: 6px; }
+    .nav a.subnav {
+      margin-left: 10px;
+      padding-left: 18px;
+      min-height: 40px;
+      font-size: 13px;
+    }
     .nav a { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 12px; text-decoration: none; color: var(--muted); font-size: 14px; font-weight: 600; }
     .nav a.active { background: var(--soft); color: var(--ink); }
     .content { margin-left: 240px; min-height: 100vh; padding: 28px; }
@@ -44,11 +86,19 @@
 </head>
 <body>
   <aside class="sidebar">
-    <div class="brand">Auth Bridge</div>
+    <div class="brand">v2-plan</div>
     <nav class="nav">
       <a class="{{ if eq .SidebarSection "dashboard" }}active{{ end }}" href="/admin/dashboard">仪表板</a>
       <a class="{{ if eq .SidebarSection "users" }}active{{ end }}" href="/admin/users">用户列表</a>
       <a class="{{ if eq .SidebarSection "permissions" }}active{{ end }}" href="/admin/permissions">权限控制</a>
+      <details class="nav-collapsible" {{ if or (eq .SidebarSection "nodes") (eq .SidebarSection "subscriptions") (eq .SidebarSection "audit") }}open{{ end }}>
+        <summary class="nav-group">v2-plan</summary>
+        <div class="nav-submenu">
+          <a class="subnav {{ if eq .SidebarSection "nodes" }}active{{ end }}" href="/admin/nodes">节点</a>
+          <a class="subnav {{ if eq .SidebarSection "subscriptions" }}active{{ end }}" href="/admin/subscriptions">订阅</a>
+          <a class="subnav {{ if eq .SidebarSection "audit" }}active{{ end }}" href="/admin/audit">审计</a>
+        </div>
+      </details>
       <a class="{{ if eq .SidebarSection "settings" }}active{{ end }}" href="/admin/settings">管理员设置</a>
       <a class="{{ if eq .SidebarSection "logs" }}active{{ end }}" href="/admin/logs">日志</a>
     </nav>

@@ -6,284 +6,171 @@
   <title>{{ .Title }}</title>
   <style>
     :root {
-      --bg: #f5f6f8;
-      --panel: #ffffff;
-      --ink: #1f2937;
-      --muted: #6b7280;
-      --line: #e5e7eb;
-      --accent: #111827;
-      --soft: #f3f4f6;
-      --shadow: 0 14px 34px rgba(15, 23, 42, 0.06);
-      --radius: 16px;
-      --ok: #047857;
-      --warning: #b54708;
-      --danger: #b42318;
+      --bg:#f5f6f8;
+      --panel:#ffffff;
+      --ink:#1f2937;
+      --muted:#6b7280;
+      --line:#e5e7eb;
+      --soft:#f3f4f6;
+      --shadow:0 14px 34px rgba(15,23,42,.06);
+      --ok:#047857;
+      --warn:#b54708;
+      --danger:#b42318;
+      --blue:#1d4ed8;
     }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: "Avenir Next", "Segoe UI", "PingFang SC", "Noto Sans SC", "Helvetica Neue", sans-serif;
-      color: var(--ink);
-      background: var(--bg);
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:"Avenir Next","Segoe UI","PingFang SC","Noto Sans SC","Helvetica Neue",sans-serif; color:var(--ink); background:var(--bg); }
+    .sidebar { position:fixed; top:0; left:0; bottom:0; width:240px; padding:28px 18px; background:#fff; border-right:1px solid var(--line); }
+    .brand { margin-bottom:26px; padding:0 10px; font-size:14px; color:var(--muted); font-weight:600; letter-spacing:.04em; text-transform:uppercase; }
+    .nav { display:grid; gap:6px; }
+    .nav-collapsible {
+      display:grid;
+      gap:6px;
     }
-    .sidebar {
-      position: fixed;
-      top: 0;
-      left: 0;
-      bottom: 0;
-      width: 240px;
-      padding: 28px 18px;
-      background: #fff;
-      border-right: 1px solid var(--line);
+    .nav-collapsible summary {
+      list-style:none;
     }
-    .brand {
-      margin-bottom: 26px;
-      padding: 0 10px;
-      font-size: 14px;
-      color: var(--muted);
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
+    .nav-collapsible summary::-webkit-details-marker {
+      display:none;
     }
-    .nav {
-      display: grid;
-      gap: 6px;
+    .nav-group {
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      min-height:44px;
+      padding:0 12px;
+      color:var(--muted);
+      font-size:14px;
+      font-weight:600;
+      border-radius:12px;
+      cursor:pointer;
+      user-select:none;
     }
-    .nav a {
-      display: flex;
-      align-items: center;
-      min-height: 44px;
-      padding: 0 12px;
-      border-radius: 12px;
-      text-decoration: none;
-      color: var(--muted);
-      font-size: 14px;
-      font-weight: 600;
+    .nav-group:hover {
+      background:var(--soft);
+      color:var(--ink);
     }
-    .nav a.active {
-      background: var(--soft);
-      color: var(--ink);
+    .nav-group::after {
+      content:"▸";
+      font-size:11px;
+      transition:transform .16s ease;
     }
-    .content {
-      margin-left: 240px;
-      min-height: 100vh;
-      padding: 28px;
+    .nav-collapsible[open] .nav-group::after {
+      transform:rotate(90deg);
     }
-    .topbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 16px;
-      margin-bottom: 20px;
+    .nav-submenu { display:grid; gap:6px; }
+    .nav a.subnav {
+      margin-left:10px;
+      padding-left:18px;
+      min-height:40px;
+      font-size:13px;
     }
-    .topbar h1 {
-      margin: 0;
-      font-size: 28px;
-      letter-spacing: -0.03em;
-    }
-    .topbar p {
-      margin: 6px 0 0;
-      color: var(--muted);
-      font-size: 14px;
-    }
-    .topbar-actions {
-      display: flex;
-      gap: 10px;
-    }
+    .nav a { display:flex; align-items:center; min-height:44px; padding:0 12px; border-radius:12px; text-decoration:none; color:var(--muted); font-size:14px; font-weight:600; }
+    .nav a.active { background:var(--soft); color:var(--ink); }
+    .content { margin-left:240px; min-height:100vh; padding:28px; }
+    .topbar { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-bottom:20px; }
+    .topbar h1 { margin:0; font-size:28px; letter-spacing:-.03em; }
+    .topbar p { margin:6px 0 0; color:var(--muted); font-size:14px; }
+    .topbar-actions { display:flex; gap:10px; }
     .topbar-actions a {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 40px;
-      padding: 0 14px;
-      border-radius: 12px;
-      border: 1px solid var(--line);
-      background: #fff;
-      color: var(--ink);
-      text-decoration: none;
-      font-size: 14px;
-      font-weight: 600;
+      display:inline-flex; align-items:center; justify-content:center; min-height:40px; padding:0 14px;
+      border-radius:12px; border:1px solid var(--line); background:#fff; color:var(--ink); text-decoration:none; font-size:14px; font-weight:600;
     }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--line);
-      border-radius: 20px;
-      box-shadow: var(--shadow);
-      overflow: hidden;
+    .stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin-bottom:16px; }
+    .stat {
+      padding:18px 20px; border-radius:20px; background:#fff; border:1px solid var(--line); box-shadow:var(--shadow);
     }
-    .card-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 18px 20px;
-      border-bottom: 1px solid var(--line);
-    }
-    .card-head h2 {
-      margin: 0;
-      font-size: 18px;
-    }
+    .stat span { display:block; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; margin-bottom:8px; }
+    .stat strong { display:block; font-size:26px; letter-spacing:-.04em; }
+    .layout { display:grid; grid-template-columns:1.25fr .85fr; gap:16px; }
+    .card { background:var(--panel); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow); overflow:hidden; }
+    .card-head { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:18px 20px; border-bottom:1px solid var(--line); }
+    .card-head h2 { margin:0; font-size:18px; }
+    .card-head p { margin:6px 0 0; color:var(--muted); font-size:13px; }
     .toolbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 14px;
-      padding: 16px 20px;
-      border-bottom: 1px solid var(--line);
-      background: #fff;
+      display:flex; justify-content:space-between; align-items:center; gap:14px; padding:16px 20px; border-bottom:1px solid var(--line); background:#fff;
     }
     .search {
-      width: min(320px, 100%);
-      min-height: 40px;
-      padding: 0 14px;
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      outline: none;
-      font-size: 14px;
-      color: var(--ink);
-      background: #fff;
+      width:min(320px,100%); min-height:40px; padding:0 14px; border:1px solid var(--line); border-radius:12px; outline:none; font-size:14px; color:var(--ink); background:#fff;
     }
-    .tabs {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
+    .tabs { display:flex; gap:8px; flex-wrap:wrap; }
     .tab {
-      min-height: 36px;
-      padding: 0 12px;
-      border-radius: 999px;
-      border: 1px solid var(--line);
-      background: #fff;
-      color: var(--muted);
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
+      min-height:36px; padding:0 12px; border-radius:999px; border:1px solid var(--line); background:#fff;
+      color:var(--muted); font-size:13px; font-weight:700; cursor:pointer;
     }
-    .tab.active {
-      color: var(--ink);
-      background: var(--soft);
-      border-color: #d7dde6;
-    }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-    }
+    .tab.active { color:var(--ink); background:var(--soft); border-color:#d7dde6; }
+    .table-wrap { display:none; }
+    .table-wrap.active { display:block; }
+    table { width:100%; border-collapse:collapse; }
     th, td {
-      padding: 14px 16px;
-      border-bottom: 1px solid var(--line);
-      text-align: left;
-      vertical-align: top;
-      font-size: 14px;
+      padding:14px 16px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; font-size:14px;
     }
-    th {
-      color: var(--muted);
-      font-size: 12px;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      background: #fbfcfd;
-    }
-    tr:last-child td {
-      border-bottom: 0;
-    }
-    .badge {
-      display: inline-flex;
-      align-items: center;
-      padding: 6px 10px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 700;
-    }
-    .badge-active {
-      color: var(--ok);
-      background: rgba(4,120,87,0.12);
-    }
-    .badge-archived {
-      color: var(--warning);
-      background: rgba(181,71,8,0.12);
-    }
-    .providers {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
+    th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; background:#fbfcfd; }
+    tr:last-child td { border-bottom:0; }
+    tbody tr.selected td { background:#eef2f7; border-bottom-color:#c7d2de; }
+    tbody tr { cursor:pointer; }
+    .empty { padding:28px 16px; color:var(--muted); text-align:center; font-size:14px; display:none; }
+    .badge { display:inline-flex; align-items:center; padding:6px 10px; border-radius:999px; font-size:12px; font-weight:700; }
+    .badge-active { color:var(--ok); background:rgba(4,120,87,.12); }
+    .badge-archived { color:var(--warn); background:rgba(181,71,8,.12); }
+    .role-badge { color:var(--blue); background:rgba(29,78,216,.10); }
+    .provider-list { display:flex; flex-wrap:wrap; gap:6px; }
     .provider {
-      display: inline-flex;
-      padding: 5px 8px;
-      border-radius: 10px;
-      background: rgba(17,24,39,0.06);
-      color: var(--muted);
-      font-size: 12px;
-      font-weight: 700;
+      display:inline-flex; padding:5px 8px; border-radius:10px; background:rgba(17,24,39,.06); color:var(--muted); font-size:12px; font-weight:700;
     }
-    .admin-badge {
-      display: inline-flex;
-      padding: 5px 8px;
-      border-radius: 10px;
-      background: rgba(17,24,39,0.08);
-      color: var(--ink);
-      font-size: 12px;
-      font-weight: 700;
-    }
-    .row-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    .row-actions form { margin: 0; }
+    .row-actions { display:flex; flex-wrap:wrap; gap:8px; }
+    .row-actions form, .detail-actions form { margin:0; }
     .btn {
-      min-height: 34px;
-      padding: 0 12px;
-      border-radius: 10px;
-      border: 1px solid var(--line);
-      background: #fff;
-      color: var(--ink);
-      cursor: pointer;
-      font-weight: 700;
+      min-height:34px; padding:0 12px; border-radius:10px; border:1px solid var(--line); background:#fff; color:var(--ink); cursor:pointer; font-weight:700;
     }
-    .btn-archive { color: var(--warning); border-color: rgba(181,71,8,0.25); background: rgba(181,71,8,0.06); }
-    .btn-restore { color: var(--ok); border-color: rgba(4,120,87,0.25); background: rgba(4,120,87,0.06); }
-    .btn-delete { color: var(--danger); border-color: rgba(180,35,24,0.25); background: rgba(180,35,24,0.06); }
-    .table-wrap { display: none; }
-    .table-wrap.active { display: block; }
-    .empty {
-      padding: 28px 16px;
-      color: var(--muted);
-      text-align: center;
-      font-size: 14px;
+    .btn-archive { color:var(--warn); border-color:rgba(181,71,8,.25); background:rgba(181,71,8,.06); }
+    .btn-restore { color:var(--ok); border-color:rgba(4,120,87,.25); background:rgba(4,120,87,.06); }
+    .btn-delete { color:var(--danger); border-color:rgba(180,35,24,.25); background:rgba(180,35,24,.06); }
+    .detail { padding:20px; display:grid; gap:18px; }
+    .detail-hero {
+      padding:18px; border-radius:18px; background:linear-gradient(135deg, #1f4ab8 0%, #0f5d9e 58%, #0a7c74 100%); color:#fff;
+      box-shadow:0 22px 48px rgba(31,74,184,.18);
     }
-    @media (max-width: 1080px) {
-      .card { overflow-x: auto; }
-      table { min-width: 860px; }
+    .detail-hero h3 { margin:0; font-size:22px; letter-spacing:-.04em; }
+    .detail-hero p { margin:8px 0 0; color:rgba(255,255,255,.82); font-size:13px; line-height:1.6; }
+    .detail-grid { display:grid; gap:12px; }
+    .detail-item {
+      padding:14px 16px; border-radius:16px; border:1px solid var(--line); background:var(--soft);
+    }
+    .detail-item span { display:block; color:var(--muted); font-size:12px; margin-bottom:8px; text-transform:uppercase; letter-spacing:.06em; }
+    .detail-item strong { display:block; font-size:15px; line-height:1.6; word-break:break-word; }
+    .detail-actions { display:flex; flex-wrap:wrap; gap:8px; }
+    @media (max-width: 1100px) {
+      .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .layout { grid-template-columns:1fr; }
     }
     @media (max-width: 760px) {
-      .sidebar {
-        position: static;
-        width: auto;
-        border-right: 0;
-        border-bottom: 1px solid var(--line);
-      }
-      .content {
-        margin-left: 0;
-        padding: 18px;
-      }
-      .topbar {
-        flex-direction: column;
-        align-items: flex-start;
-      }
-      .toolbar {
-        flex-direction: column;
-        align-items: stretch;
-      }
-      .search { width: 100%; }
+      .sidebar { position:static; width:auto; border-right:0; border-bottom:1px solid var(--line); }
+      .content { margin-left:0; padding:18px; }
+      .topbar { flex-direction:column; align-items:flex-start; }
+      .toolbar { flex-direction:column; align-items:stretch; }
+      .search { width:100%; }
+      .stats { grid-template-columns:1fr; }
+      .card { overflow-x:auto; }
+      table { min-width:920px; }
     }
   </style>
 </head>
 <body>
   <aside class="sidebar">
-    <div class="brand">Auth Bridge</div>
+    <div class="brand">v2-plan</div>
     <nav class="nav">
       <a class="{{ if eq .SidebarSection "dashboard" }}active{{ end }}" href="/admin/dashboard">仪表板</a>
       <a class="{{ if eq .SidebarSection "users" }}active{{ end }}" href="/admin/users">用户列表</a>
       <a class="{{ if eq .SidebarSection "permissions" }}active{{ end }}" href="/admin/permissions">权限控制</a>
+      <details class="nav-collapsible" {{ if or (eq .SidebarSection "nodes") (eq .SidebarSection "subscriptions") (eq .SidebarSection "audit") }}open{{ end }}>
+        <summary class="nav-group">v2-plan</summary>
+        <div class="nav-submenu">
+          <a class="subnav {{ if eq .SidebarSection "nodes" }}active{{ end }}" href="/admin/nodes">节点</a>
+          <a class="subnav {{ if eq .SidebarSection "subscriptions" }}active{{ end }}" href="/admin/subscriptions">订阅</a>
+          <a class="subnav {{ if eq .SidebarSection "audit" }}active{{ end }}" href="/admin/audit">审计</a>
+        </div>
+      </details>
       <a class="{{ if eq .SidebarSection "settings" }}active{{ end }}" href="/admin/settings">管理员设置</a>
       <a class="{{ if eq .SidebarSection "logs" }}active{{ end }}" href="/admin/logs">日志</a>
     </nav>
@@ -301,113 +188,189 @@
       </div>
     </div>
 
-    <section class="card" style="margin-bottom:16px;">
-      <div class="card-head">
-        <h2>本地用户概览</h2>
+    <section class="stats">
+      <div class="stat">
+        <span>本地用户总数</span>
+        <strong>{{ .LocalUserCount }}</strong>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding:18px 20px;">
-        <div>
-          <div style="color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px;">本地用户总数</div>
-          <div style="font-size:28px;letter-spacing:-0.04em;font-weight:700;">{{ .LocalUserCount }}</div>
-        </div>
-        <div>
-          <div style="color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px;">归档用户数</div>
-          <div style="font-size:28px;letter-spacing:-0.04em;font-weight:700;">{{ .ArchivedCount }}</div>
-        </div>
+      <div class="stat">
+        <span>当前用户</span>
+        <strong>{{ len .CurrentUsers }}</strong>
+      </div>
+      <div class="stat">
+        <span>归档用户</span>
+        <strong>{{ .ArchivedCount }}</strong>
+      </div>
+      <div class="stat">
+        <span>管理员数量</span>
+        <strong>{{ countAdmins .CurrentUsers }}</strong>
       </div>
     </section>
 
-    <section class="card">
-      <div class="card-head">
-        <h2>本地数据库用户</h2>
-      </div>
-      <div class="toolbar">
-        <input id="search" class="search" type="text" placeholder="搜索邮箱或用户名">
-        <div class="tabs">
-          <button class="tab active" type="button" data-target="current-users">当前用户</button>
-          <button class="tab" type="button" data-target="archived-users">归档用户</button>
+    <section class="layout">
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2>用户管理</h2>
+            <p>参考 SSPanel-UIM 的用户管理台结构，保留当前归档 / 恢复 / 硬删能力。</p>
+          </div>
         </div>
-      </div>
+        <div class="toolbar">
+          <input id="search" class="search" type="text" placeholder="搜索邮箱、用户名或来源">
+          <div class="tabs">
+            <button class="tab active" type="button" data-target="current-users">当前用户</button>
+            <button class="tab" type="button" data-target="archived-users">归档用户</button>
+          </div>
+        </div>
 
-      <div id="current-users" class="table-wrap active">
-        <table>
-          <thead>
-            <tr>
-              <th>用户ID</th>
-              <th>邮箱</th>
-              <th>用户名</th>
-              <th>状态</th>
-              <th>来源</th>
-              <th>管理员</th>
-              <th>最近登录</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody data-scope="current">
-            {{ range .CurrentUsers }}
-            <tr data-search="{{ .Email }} {{ .UserName }}">
-              <td>{{ .ID }}</td>
-              <td>{{ .Email }}</td>
-              <td>{{ .UserName }}</td>
-              <td><span class="badge badge-active">正常</span></td>
-              <td><div class="providers">{{ range .Providers }}<span class="provider">{{ . }}</span>{{ end }}</div></td>
-              <td>{{ if .IsAdmin }}<span class="admin-badge">管理员</span>{{ else }}-{{ end }}</td>
-              <td>{{ .LastLoginAt }}</td>
-              <td>
-                <div class="row-actions">
-                  <form method="post" action="/admin/users/archive">
-                    <input type="hidden" name="user_id" value="{{ .ID }}">
-                    <button class="btn btn-archive" type="submit">归档</button>
-                  </form>
-                </div>
-              </td>
-            </tr>
-            {{ end }}
-          </tbody>
-        </table>
-        <div class="empty" style="display:none;">没有匹配的当前用户</div>
-      </div>
+        <div id="current-users" class="table-wrap active">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>邮箱</th>
+                <th>用户名</th>
+                <th>状态</th>
+                <th>来源</th>
+                <th>角色</th>
+                <th>最近登录</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody data-scope="current">
+              {{ range .CurrentUsers }}
+              <tr class="{{ if eq .ID 1001 }}selected{{ end }}"
+                  data-id="{{ .ID }}"
+                  data-email="{{ .Email }}"
+                  data-name="{{ .UserName }}"
+                  data-status="正常"
+                  data-role="{{ if .IsAdmin }}管理员{{ else }}普通用户{{ end }}"
+                  data-providers="{{ range $i, $v := .Providers }}{{ if $i }}, {{ end }}{{ $v }}{{ end }}"
+                  data-last-login="{{ .LastLoginAt }}"
+                  data-actions="archive"
+                  data-search="{{ .Email }} {{ .UserName }} {{ range .Providers }}{{ . }} {{ end }}">
+                <td>{{ .ID }}</td>
+                <td>{{ .Email }}</td>
+                <td>{{ .UserName }}</td>
+                <td><span class="badge badge-active">正常</span></td>
+                <td><div class="provider-list">{{ range .Providers }}<span class="provider">{{ . }}</span>{{ end }}</div></td>
+                <td>{{ if .IsAdmin }}<span class="badge role-badge">管理员</span>{{ else }}-{{ end }}</td>
+                <td>{{ .LastLoginAt }}</td>
+                <td>
+                  <div class="row-actions">
+                    <form method="post" action="/admin/users/archive">
+                      <input type="hidden" name="user_id" value="{{ .ID }}">
+                      <button class="btn btn-archive" type="submit">归档</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+              {{ end }}
+            </tbody>
+          </table>
+          <div class="empty">没有匹配的当前用户</div>
+        </div>
 
-      <div id="archived-users" class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>用户ID</th>
-              <th>邮箱</th>
-              <th>用户名</th>
-              <th>状态</th>
-              <th>来源</th>
-              <th>最近登录</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody data-scope="archived">
-            {{ range .ArchivedUsers }}
-            <tr data-search="{{ .Email }} {{ .UserName }}">
-              <td>{{ .ID }}</td>
-              <td>{{ .Email }}</td>
-              <td>{{ .UserName }}</td>
-              <td><span class="badge badge-archived">已归档</span></td>
-              <td><div class="providers">{{ range .Providers }}<span class="provider">{{ . }}</span>{{ end }}</div></td>
-              <td>{{ .LastLoginAt }}</td>
-              <td>
-                <div class="row-actions">
-                  <form method="post" action="/admin/users/restore">
-                    <input type="hidden" name="user_id" value="{{ .ID }}">
-                    <button class="btn btn-restore" type="submit">恢复</button>
-                  </form>
-                  <form method="post" action="/admin/users/delete" onsubmit="return confirm('确认彻底删除该用户？此操作不可恢复。');">
-                    <input type="hidden" name="user_id" value="{{ .ID }}">
-                    <button class="btn btn-delete" type="submit">硬删</button>
-                  </form>
-                </div>
-              </td>
-            </tr>
-            {{ end }}
-          </tbody>
-        </table>
-        <div class="empty" style="display:none;">没有匹配的归档用户</div>
-      </div>
+        <div id="archived-users" class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>邮箱</th>
+                <th>用户名</th>
+                <th>状态</th>
+                <th>来源</th>
+                <th>最近登录</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody data-scope="archived">
+              {{ range .ArchivedUsers }}
+              <tr data-id="{{ .ID }}"
+                  data-email="{{ .Email }}"
+                  data-name="{{ .UserName }}"
+                  data-status="已归档"
+                  data-role="普通用户"
+                  data-providers="{{ range $i, $v := .Providers }}{{ if $i }}, {{ end }}{{ $v }}{{ end }}"
+                  data-last-login="{{ .LastLoginAt }}"
+                  data-actions="restore-delete"
+                  data-search="{{ .Email }} {{ .UserName }} {{ range .Providers }}{{ . }} {{ end }}">
+                <td>{{ .ID }}</td>
+                <td>{{ .Email }}</td>
+                <td>{{ .UserName }}</td>
+                <td><span class="badge badge-archived">已归档</span></td>
+                <td><div class="provider-list">{{ range .Providers }}<span class="provider">{{ . }}</span>{{ end }}</div></td>
+                <td>{{ .LastLoginAt }}</td>
+                <td>
+                  <div class="row-actions">
+                    <form method="post" action="/admin/users/restore">
+                      <input type="hidden" name="user_id" value="{{ .ID }}">
+                      <button class="btn btn-restore" type="submit">恢复</button>
+                    </form>
+                    <form method="post" action="/admin/users/delete" onsubmit="return confirm('确认彻底删除该用户？此操作不可恢复。');">
+                      <input type="hidden" name="user_id" value="{{ .ID }}">
+                      <button class="btn btn-delete" type="submit">硬删</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+              {{ end }}
+            </tbody>
+          </table>
+          <div class="empty">没有匹配的归档用户</div>
+        </div>
+      </section>
+
+      <aside class="card">
+        <div class="card-head">
+          <div>
+            <h2>用户详情</h2>
+            <p>借鉴 SSPanel-UIM 用户编辑页的账户信息 / 使用限制信息组织方式。</p>
+          </div>
+        </div>
+        <div class="detail">
+          <section class="detail-hero">
+            <h3 id="detail-name">平台管理员</h3>
+            <p id="detail-email">admin@local</p>
+          </section>
+          <section class="detail-grid">
+            <article class="detail-item">
+              <span>账户状态</span>
+              <strong id="detail-status">正常</strong>
+            </article>
+            <article class="detail-item">
+              <span>账户角色</span>
+              <strong id="detail-role">管理员</strong>
+            </article>
+            <article class="detail-item">
+              <span>认证来源</span>
+              <strong id="detail-providers">local</strong>
+            </article>
+            <article class="detail-item">
+              <span>最近登录</span>
+              <strong id="detail-last-login">-</strong>
+            </article>
+            <article class="detail-item">
+              <span>用户 ID</span>
+              <strong id="detail-id">1001</strong>
+            </article>
+          </section>
+          <section class="detail-actions">
+            <form id="detail-archive-form" method="post" action="/admin/users/archive">
+              <input id="detail-archive-id" type="hidden" name="user_id" value="1001">
+              <button class="btn btn-archive" type="submit">归档</button>
+            </form>
+            <form id="detail-restore-form" method="post" action="/admin/users/restore" style="display:none;">
+              <input id="detail-restore-id" type="hidden" name="user_id" value="">
+              <button class="btn btn-restore" type="submit">恢复</button>
+            </form>
+            <form id="detail-delete-form" method="post" action="/admin/users/delete" style="display:none;" onsubmit="return confirm('确认彻底删除该用户？此操作不可恢复。');">
+              <input id="detail-delete-id" type="hidden" name="user_id" value="">
+              <button class="btn btn-delete" type="submit">硬删</button>
+            </form>
+          </section>
+        </div>
+      </aside>
     </section>
   </main>
 
@@ -415,6 +378,21 @@
     const tabs = document.querySelectorAll('.tab');
     const wraps = document.querySelectorAll('.table-wrap');
     const search = document.getElementById('search');
+    const detail = {
+      id: document.getElementById('detail-id'),
+      email: document.getElementById('detail-email'),
+      name: document.getElementById('detail-name'),
+      status: document.getElementById('detail-status'),
+      role: document.getElementById('detail-role'),
+      providers: document.getElementById('detail-providers'),
+      lastLogin: document.getElementById('detail-last-login'),
+      archiveForm: document.getElementById('detail-archive-form'),
+      archiveId: document.getElementById('detail-archive-id'),
+      restoreForm: document.getElementById('detail-restore-form'),
+      restoreId: document.getElementById('detail-restore-id'),
+      deleteForm: document.getElementById('detail-delete-form'),
+      deleteId: document.getElementById('detail-delete-id'),
+    };
 
     function applySearch() {
       const keyword = search.value.trim().toLowerCase();
@@ -432,6 +410,32 @@
       });
     }
 
+    function selectRow(row) {
+      document.querySelectorAll('tbody tr').forEach((node) => node.classList.remove('selected'));
+      row.classList.add('selected');
+      detail.id.textContent = row.dataset.id;
+      detail.email.textContent = row.dataset.email;
+      detail.name.textContent = row.dataset.name;
+      detail.status.textContent = row.dataset.status;
+      detail.role.textContent = row.dataset.role;
+      detail.providers.textContent = row.dataset.providers || '-';
+      detail.lastLogin.textContent = row.dataset.lastLogin;
+
+      detail.archiveId.value = row.dataset.id;
+      detail.restoreId.value = row.dataset.id;
+      detail.deleteId.value = row.dataset.id;
+
+      if (row.dataset.actions === 'archive') {
+        detail.archiveForm.style.display = '';
+        detail.restoreForm.style.display = 'none';
+        detail.deleteForm.style.display = 'none';
+      } else {
+        detail.archiveForm.style.display = 'none';
+        detail.restoreForm.style.display = '';
+        detail.deleteForm.style.display = '';
+      }
+    }
+
     search.addEventListener('input', applySearch);
     tabs.forEach((tab) => {
       tab.addEventListener('click', () => {
@@ -440,8 +444,21 @@
         tab.classList.add('active');
         document.getElementById(tab.dataset.target).classList.add('active');
         applySearch();
+        const firstVisible = document.querySelector(`#${tab.dataset.target} tbody tr:not([style*="display: none"])`) || document.querySelector(`#${tab.dataset.target} tbody tr`);
+        if (firstVisible) {
+          selectRow(firstVisible);
+        }
       });
     });
+
+    document.querySelectorAll('tbody tr').forEach((row) => {
+      row.addEventListener('click', () => selectRow(row));
+    });
+
+    const initialRow = document.querySelector('tbody tr.selected') || document.querySelector('#current-users tbody tr');
+    if (initialRow) {
+      selectRow(initialRow);
+    }
   </script>
 </body>
 </html>

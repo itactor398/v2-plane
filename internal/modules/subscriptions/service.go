@@ -2,22 +2,31 @@ package subscriptions
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
+	"v2-plane/internal/modules/nodes"
+	"v2-plane/internal/modules/users"
 	"v2-plane/internal/storage"
 )
 
 type ClientProfile struct {
-	ID          int64    `json:"id"`
-	Name        string   `json:"name"`
-	ClientType  string   `json:"client_type"`
-	Enabled     bool     `json:"enabled"`
-	Rules       []string `json:"rules"`
-	Description string   `json:"description"`
+	ID             int64    `json:"id"`
+	Name           string   `json:"name"`
+	ClientType     string   `json:"client_type"`
+	Enabled        bool     `json:"enabled"`
+	Rules          []string `json:"rules"`
+	ProxyGroupsRaw string   `json:"proxy_groups_raw"`
+	RulesRaw       string   `json:"rules_raw"`
+	Description    string   `json:"description"`
 }
 
 type UserSubscription struct {
@@ -27,11 +36,13 @@ type UserSubscription struct {
 }
 
 type Service struct {
-	mu       sync.RWMutex
-	store    storage.Store
-	nextID   int64
-	users    map[string]UserSubscription
-	profiles []ClientProfile
+	mu          sync.RWMutex
+	store       storage.Store
+	userService *users.Service
+	nodeService *nodes.Service
+	nextID      int64
+	users       map[string]UserSubscription
+	profiles    []ClientProfile
 }
 
 type persisted struct {
@@ -39,13 +50,24 @@ type persisted struct {
 	Profiles []ClientProfile             `json:"profiles"`
 }
 
-func NewService(store storage.Store) *Service {
+func NewService(store storage.Store, userService *users.Service, nodeService *nodes.Service) *Service {
 	s := &Service{
-		store:  store,
-		nextID: 4,
-		users:  map[string]UserSubscription{},
+		store:       store,
+		userService: userService,
+		nodeService: nodeService,
+		nextID:      4,
+		users:       map[string]UserSubscription{},
 		profiles: []ClientProfile{
-			{ID: 1, Name: "Clash Meta 标准", ClientType: "clash", Enabled: true, Rules: []string{"默认规则", "企业内网直连"}, Description: "适用于 Clash Meta / Mihomo"},
+			{
+				ID:             1,
+				Name:           "Clash Meta 标准",
+				ClientType:     "clash",
+				Enabled:        true,
+				Rules:          []string{"默认规则", "企业内网直连"},
+				ProxyGroupsRaw: "- name: Proxy\n  type: select\n  proxies:\n    - Auto\n    - '{{ALL_NODES}}'\n    - DIRECT\n",
+				RulesRaw:       "- GEOIP,PRIVATE,DIRECT\n- DOMAIN-SUFFIX,company.com,DIRECT\n- MATCH,Proxy\n",
+				Description:    "适用于 Clash Meta / Mihomo",
+			},
 			{ID: 2, Name: "sing-box 标准", ClientType: "singbox", Enabled: true, Rules: []string{"默认规则", "企业内网直连"}, Description: "适用于 sing-box"},
 			{ID: 3, Name: "v2rayN 标准", ClientType: "v2ray", Enabled: true, Rules: []string{"默认规则"}, Description: "适用于 v2rayN / v2rayNG"},
 		},
@@ -82,35 +104,75 @@ func (s *Service) ListProfiles() []ClientProfile {
 	return out
 }
 
-func (s *Service) CreateProfile(name, clientType, description string, rules []string) error {
+func (s *Service) CreateProfile(name, clientType, description string, rules []string, proxyGroupsRaw, rulesRaw string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	name = strings.TrimSpace(name)
+	clientType = strings.TrimSpace(clientType)
+	description = strings.TrimSpace(description)
+	proxyGroupsRaw = normalizeProfileYAML(proxyGroupsRaw)
+	rulesRaw = normalizeProfileYAML(rulesRaw)
+	if name == "" || clientType == "" || len(rules) == 0 {
+		return fmt.Errorf("模板名称、客户端类型和规则不能为空")
+	}
+	if clientType == "clash" {
+		if _, err := parseProxyGroupsRaw(proxyGroupsRaw, s.nodeService.Enabled()); err != nil {
+			return err
+		}
+		if _, err := parseRulesRaw(rulesRaw); err != nil {
+			return err
+		}
+	}
+
 	s.profiles = append(s.profiles, ClientProfile{
-		ID:          s.nextID,
-		Name:        name,
-		ClientType:  clientType,
-		Enabled:     true,
-		Rules:       rules,
-		Description: description,
+		ID:             s.nextID,
+		Name:           name,
+		ClientType:     clientType,
+		Enabled:        true,
+		Rules:          rules,
+		ProxyGroupsRaw: proxyGroupsRaw,
+		RulesRaw:       rulesRaw,
+		Description:    description,
 	})
 	s.nextID++
 	return s.saveLocked()
 }
 
-func (s *Service) UpdateProfile(id int64, name, clientType, description string, rules []string, enabled bool) error {
+func (s *Service) UpdateProfile(id int64, name, clientType, description string, rules []string, proxyGroupsRaw, rulesRaw string, enabled bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	name = strings.TrimSpace(name)
+	clientType = strings.TrimSpace(clientType)
+	description = strings.TrimSpace(description)
+	proxyGroupsRaw = normalizeProfileYAML(proxyGroupsRaw)
+	rulesRaw = normalizeProfileYAML(rulesRaw)
+	if name == "" || clientType == "" || len(rules) == 0 {
+		return fmt.Errorf("模板名称、客户端类型和规则不能为空")
+	}
+	if clientType == "clash" {
+		if _, err := parseProxyGroupsRaw(proxyGroupsRaw, s.nodeService.Enabled()); err != nil {
+			return err
+		}
+		if _, err := parseRulesRaw(rulesRaw); err != nil {
+			return err
+		}
+	}
+
 	for i := range s.profiles {
 		if s.profiles[i].ID == id {
 			s.profiles[i].Name = name
 			s.profiles[i].ClientType = clientType
 			s.profiles[i].Description = description
 			s.profiles[i].Rules = rules
+			s.profiles[i].ProxyGroupsRaw = proxyGroupsRaw
+			s.profiles[i].RulesRaw = rulesRaw
 			s.profiles[i].Enabled = enabled
 			return s.saveLocked()
 		}
 	}
-	return fmt.Errorf("profile not found")
+	return fmt.Errorf("模板不存在")
 }
 
 func (s *Service) DeleteProfile(id int64) error {
@@ -122,7 +184,7 @@ func (s *Service) DeleteProfile(id int64) error {
 			return s.saveLocked()
 		}
 	}
-	return fmt.Errorf("profile not found")
+	return fmt.Errorf("模板不存在")
 }
 
 func (s *Service) ProfileByID(id int64) *ClientProfile {
@@ -167,14 +229,26 @@ func (s *Service) RenderProfile(token, clientType string) string {
 	if sub == nil {
 		return "subscription not found\n"
 	}
+	user := s.userService.FindByEmail(sub.Email)
+	if user == nil {
+		return "user not found\n"
+	}
+	nodeList := s.nodeService.Enabled()
+	if len(nodeList) == 0 {
+		return "no enabled nodes\n"
+	}
+	profile := s.profileFor(clientType)
 	now := time.Now().Format(time.RFC3339)
+
 	switch clientType {
 	case "clash":
-		return fmt.Sprintf("# clash profile\n# email: %s\n# generated: %s\nproxy-groups:\n  - name: default\n", sub.Email, now)
+		return s.renderClash(sub, user, nodeList, profile, now)
 	case "singbox":
-		return fmt.Sprintf("{\n  \"email\": %q,\n  \"generated_at\": %q,\n  \"type\": \"sing-box\"\n}\n", sub.Email, now)
+		return s.renderSingBox(sub, user, nodeList, profile, now)
+	case "v2ray":
+		return s.renderShareLinks(sub, user, nodeList, profile, now)
 	default:
-		return fmt.Sprintf("# subscription\n# email: %s\n# generated: %s\n", sub.Email, now)
+		return s.renderUniversal(sub, user, nodeList, profile, now)
 	}
 }
 
@@ -192,13 +266,35 @@ func (s *Service) load() error {
 	if data.Users != nil {
 		s.users = data.Users
 	}
+	changed := false
 	if len(data.Profiles) > 0 {
 		s.profiles = data.Profiles
 	}
+	seenIDs := map[int64]struct{}{}
+	var maxID int64
 	for _, profile := range s.profiles {
-		if profile.ID >= s.nextID {
-			s.nextID = profile.ID + 1
+		if profile.ID > maxID {
+			maxID = profile.ID
 		}
+	}
+	for i := range s.profiles {
+		if s.profiles[i].ID <= 0 {
+			maxID++
+			s.profiles[i].ID = maxID
+			changed = true
+		}
+		if _, ok := seenIDs[s.profiles[i].ID]; ok {
+			maxID++
+			s.profiles[i].ID = maxID
+			changed = true
+		}
+		seenIDs[s.profiles[i].ID] = struct{}{}
+		if s.profiles[i].ID >= s.nextID {
+			s.nextID = s.profiles[i].ID + 1
+		}
+	}
+	if changed {
+		_ = s.saveLocked()
 	}
 	return nil
 }
@@ -223,10 +319,691 @@ func (s *Service) buildURLs(token, baseURL string) map[string]string {
 	}
 }
 
+func (s *Service) profileFor(clientType string) *ClientProfile {
+	profiles := s.ListProfiles()
+	for i := len(profiles) - 1; i >= 0; i-- {
+		profile := profiles[i]
+		if !profile.Enabled {
+			continue
+		}
+		if profile.ClientType == clientType {
+			copyProfile := profile
+			return &copyProfile
+		}
+	}
+	return nil
+}
+
+func (s *Service) renderUniversal(sub *UserSubscription, user *users.User, nodeList []nodes.Node, profile *ClientProfile, generatedAt string) string {
+	var lines []string
+	lines = append(lines,
+		"# direct-node subscription",
+		"# email: "+sub.Email,
+		"# generated: "+generatedAt,
+		"# available nodes: "+fmt.Sprintf("%d", len(nodeList)),
+	)
+	if profile != nil {
+		lines = append(lines, "# rule-pack: "+strings.Join(profile.Rules, " / "))
+	}
+	lines = append(lines, "", "# links")
+	lines = append(lines, s.shareLinks(user, nodeList)...)
+	return strings.Join(lines, "\n") + "\n"
+}
+
+func (s *Service) renderShareLinks(_ *UserSubscription, user *users.User, nodeList []nodes.Node, profile *ClientProfile, generatedAt string) string {
+	var lines []string
+	lines = append(lines,
+		"# v2ray / share links",
+		"# generated: "+generatedAt,
+	)
+	if profile != nil {
+		lines = append(lines, "# template: "+profile.Name)
+		lines = append(lines, "# rules: "+strings.Join(profile.Rules, " / "))
+	}
+	lines = append(lines, s.shareLinks(user, nodeList)...)
+	return strings.Join(lines, "\n") + "\n"
+}
+
+func (s *Service) renderClash(sub *UserSubscription, user *users.User, nodeList []nodes.Node, profile *ClientProfile, generatedAt string) string {
+	proxies := make([]map[string]any, 0, len(nodeList))
+	proxyNames := make([]string, 0, len(nodeList)+1)
+	for _, node := range nodeList {
+		entry := clashProxy(node, user)
+		if entry == nil {
+			continue
+		}
+		proxies = append(proxies, entry)
+		proxyNames = append(proxyNames, node.Name)
+	}
+	if len(proxies) == 0 {
+		return "# no supported clash nodes\n"
+	}
+
+	proxyGroups, err := buildClashProxyGroups(profile, nodeList, proxyNames)
+	if err != nil {
+		return fmt.Sprintf("# clash proxy-groups error: %v\n", err)
+	}
+	rules, err := buildClashRules(profile)
+	if err != nil {
+		return fmt.Sprintf("# clash rules error: %v\n", err)
+	}
+
+	data := map[string]any{
+		"mixed-port": 7890,
+		"allow-lan":  true,
+		"mode":       "rule",
+		"log-level":  "info",
+		"profile": map[string]any{
+			"store-selected": true,
+		},
+		"proxies":      proxies,
+		"proxy-groups": proxyGroups,
+		"rules":        rules,
+	}
+
+	var builder strings.Builder
+	builder.WriteString("# generated by v2-plan\n")
+	builder.WriteString("# email: " + sub.Email + "\n")
+	builder.WriteString("# generated: " + generatedAt + "\n")
+	if profile != nil {
+		builder.WriteString("# template: " + profile.Name + "\n")
+	}
+	raw, err := yaml.Marshal(data)
+	if err != nil {
+		return fmt.Sprintf("# clash subscription render error: %v\n", err)
+	}
+	builder.Write(raw)
+	return builder.String()
+}
+
+func (s *Service) renderSingBox(sub *UserSubscription, user *users.User, nodeList []nodes.Node, profile *ClientProfile, generatedAt string) string {
+	outbounds := []map[string]any{
+		{
+			"type": "selector",
+			"tag":  "Proxy",
+			"outbounds": append([]string{
+				"Auto",
+			}, nodeNames(nodeList)...),
+		},
+		{
+			"type":      "urltest",
+			"tag":       "Auto",
+			"url":       "http://www.gstatic.com/generate_204",
+			"interval":  "5m",
+			"outbounds": nodeNames(nodeList),
+		},
+		{
+			"type": "direct",
+			"tag":  "DIRECT",
+		},
+		{
+			"type": "block",
+			"tag":  "BLOCK",
+		},
+	}
+	for _, node := range nodeList {
+		entry := singBoxOutbound(node, user)
+		if entry == nil {
+			continue
+		}
+		outbounds = append(outbounds, entry)
+	}
+
+	data := map[string]any{
+		"log": map[string]any{
+			"level": "info",
+		},
+		"outbounds": outbounds,
+		"route": map[string]any{
+			"auto_detect_interface": true,
+			"final":                 "Proxy",
+			"rules":                 singBoxRules(profile),
+		},
+	}
+	raw, err := json.MarshalIndent(data, "", "  ")
+	if err != nil {
+		return fmt.Sprintf("{\"error\":%q}\n", err.Error())
+	}
+	var builder strings.Builder
+	builder.WriteString("// generated by v2-plan\n")
+	builder.WriteString("// email: " + sub.Email + "\n")
+	builder.WriteString("// generated: " + generatedAt + "\n")
+	if profile != nil {
+		builder.WriteString("// template: " + profile.Name + "\n")
+	}
+	builder.Write(raw)
+	builder.WriteString("\n")
+	return builder.String()
+}
+
+func clashProxy(node nodes.Node, user *users.User) map[string]any {
+	switch node.Protocol {
+	case "vless":
+		entry := map[string]any{
+			"name":             node.Name,
+			"type":             "vless",
+			"server":           node.Host,
+			"port":             node.Port,
+			"uuid":             user.ProxyUUID,
+			"network":          node.Transport,
+			"udp":              true,
+			"tls":              node.Security != "none",
+			"skip-cert-verify": node.AllowInsecure,
+		}
+		if node.SNI != "" {
+			entry["servername"] = node.SNI
+		}
+		if node.Transport == "ws" {
+			entry["ws-opts"] = map[string]any{
+				"path": node.Path,
+				"headers": map[string]any{
+					"Host": nonEmpty(node.HostHeader, node.SNI),
+				},
+			}
+		}
+		if node.Transport == "grpc" {
+			entry["grpc-opts"] = map[string]any{
+				"grpc-service-name": node.Path,
+			}
+		}
+		if node.Security == "reality" {
+			entry["client-fingerprint"] = "chrome"
+			entry["reality-opts"] = map[string]any{
+				"public-key": node.PublicKey,
+				"short-id":   node.ShortID,
+			}
+		}
+		return entry
+	case "vmess":
+		entry := map[string]any{
+			"name":             node.Name,
+			"type":             "vmess",
+			"server":           node.Host,
+			"port":             node.Port,
+			"uuid":             user.ProxyUUID,
+			"alterId":          0,
+			"cipher":           "auto",
+			"network":          node.Transport,
+			"udp":              true,
+			"tls":              node.Security != "none",
+			"skip-cert-verify": node.AllowInsecure,
+		}
+		if node.SNI != "" {
+			entry["servername"] = node.SNI
+		}
+		if node.Transport == "ws" {
+			entry["ws-opts"] = map[string]any{
+				"path": node.Path,
+				"headers": map[string]any{
+					"Host": nonEmpty(node.HostHeader, node.SNI),
+				},
+			}
+		}
+		return entry
+	case "trojan":
+		entry := map[string]any{
+			"name":             node.Name,
+			"type":             "trojan",
+			"server":           node.Host,
+			"port":             node.Port,
+			"password":         user.ProxyPassword,
+			"sni":              nonEmpty(node.SNI, node.Host),
+			"network":          node.Transport,
+			"udp":              true,
+			"skip-cert-verify": node.AllowInsecure,
+		}
+		if node.Transport == "ws" {
+			entry["ws-opts"] = map[string]any{
+				"path": node.Path,
+				"headers": map[string]any{
+					"Host": nonEmpty(node.HostHeader, node.SNI),
+				},
+			}
+		}
+		if node.Transport == "grpc" {
+			entry["grpc-opts"] = map[string]any{
+				"grpc-service-name": node.Path,
+			}
+		}
+		return entry
+	case "shadowsocks":
+		return map[string]any{
+			"name":     node.Name,
+			"type":     "ss",
+			"server":   node.Host,
+			"port":     node.Port,
+			"cipher":   nonEmpty(node.Cipher, user.ProxyMethod),
+			"password": user.ProxyPassword,
+			"udp":      true,
+		}
+	case "hysteria2":
+		return map[string]any{
+			"name":             node.Name,
+			"type":             "hysteria2",
+			"server":           node.Host,
+			"port":             node.Port,
+			"password":         user.ProxyPassword,
+			"sni":              nonEmpty(node.SNI, node.Host),
+			"skip-cert-verify": node.AllowInsecure,
+		}
+	default:
+		return nil
+	}
+}
+
+func singBoxOutbound(node nodes.Node, user *users.User) map[string]any {
+	switch node.Protocol {
+	case "vless":
+		entry := map[string]any{
+			"type":        "vless",
+			"tag":         node.Name,
+			"server":      node.Host,
+			"server_port": node.Port,
+			"uuid":        user.ProxyUUID,
+		}
+		if node.Security != "none" {
+			tls := map[string]any{
+				"enabled":     true,
+				"server_name": nonEmpty(node.SNI, node.Host),
+				"insecure":    node.AllowInsecure,
+				"utls": map[string]any{
+					"enabled":     true,
+					"fingerprint": "chrome",
+				},
+			}
+			if node.Security == "reality" {
+				tls["reality"] = map[string]any{
+					"enabled":    true,
+					"public_key": node.PublicKey,
+					"short_id":   node.ShortID,
+				}
+			}
+			entry["tls"] = tls
+		}
+		if node.Transport == "ws" {
+			entry["transport"] = map[string]any{
+				"type": "ws",
+				"path": node.Path,
+				"headers": map[string]any{
+					"Host": nonEmpty(node.HostHeader, node.SNI),
+				},
+			}
+		}
+		if node.Transport == "grpc" {
+			entry["transport"] = map[string]any{
+				"type":         "grpc",
+				"service_name": node.Path,
+			}
+		}
+		return entry
+	case "vmess":
+		entry := map[string]any{
+			"type":        "vmess",
+			"tag":         node.Name,
+			"server":      node.Host,
+			"server_port": node.Port,
+			"uuid":        user.ProxyUUID,
+			"security":    "auto",
+		}
+		if node.Security != "none" {
+			entry["tls"] = map[string]any{
+				"enabled":     true,
+				"server_name": nonEmpty(node.SNI, node.Host),
+				"insecure":    node.AllowInsecure,
+			}
+		}
+		if node.Transport == "ws" {
+			entry["transport"] = map[string]any{
+				"type": "ws",
+				"path": node.Path,
+				"headers": map[string]any{
+					"Host": nonEmpty(node.HostHeader, node.SNI),
+				},
+			}
+		}
+		return entry
+	case "trojan":
+		entry := map[string]any{
+			"type":        "trojan",
+			"tag":         node.Name,
+			"server":      node.Host,
+			"server_port": node.Port,
+			"password":    user.ProxyPassword,
+			"tls": map[string]any{
+				"enabled":     true,
+				"server_name": nonEmpty(node.SNI, node.Host),
+				"insecure":    node.AllowInsecure,
+			},
+		}
+		if node.Transport == "ws" {
+			entry["transport"] = map[string]any{
+				"type": "ws",
+				"path": node.Path,
+				"headers": map[string]any{
+					"Host": nonEmpty(node.HostHeader, node.SNI),
+				},
+			}
+		}
+		return entry
+	case "shadowsocks":
+		return map[string]any{
+			"type":        "shadowsocks",
+			"tag":         node.Name,
+			"server":      node.Host,
+			"server_port": node.Port,
+			"method":      nonEmpty(node.Cipher, user.ProxyMethod),
+			"password":    user.ProxyPassword,
+		}
+	case "hysteria2":
+		return map[string]any{
+			"type":        "hysteria2",
+			"tag":         node.Name,
+			"server":      node.Host,
+			"server_port": node.Port,
+			"password":    user.ProxyPassword,
+			"tls": map[string]any{
+				"enabled":     true,
+				"server_name": nonEmpty(node.SNI, node.Host),
+				"insecure":    node.AllowInsecure,
+			},
+		}
+	default:
+		return nil
+	}
+}
+
+func clashRules(profile *ClientProfile) []string {
+	rules := []string{
+		"GEOIP,PRIVATE,DIRECT",
+		"DOMAIN,localhost,DIRECT",
+	}
+	if hasRule(profile, "企业内网直连") {
+		rules = append(rules,
+			"DOMAIN-SUFFIX,company.com,DIRECT",
+			"DOMAIN-SUFFIX,corp.local,DIRECT",
+		)
+	}
+	rules = append(rules, "MATCH,Proxy")
+	return rules
+}
+
+func buildClashProxyGroups(profile *ClientProfile, nodeList []nodes.Node, proxyNames []string) ([]map[string]any, error) {
+	if profile != nil && strings.TrimSpace(profile.ProxyGroupsRaw) != "" {
+		return parseProxyGroupsRaw(profile.ProxyGroupsRaw, nodeList)
+	}
+	groupMembers := append([]string{"Auto"}, proxyNames...)
+	groupMembers = append(groupMembers, "DIRECT")
+	return []map[string]any{
+		{
+			"name":     "Auto",
+			"type":     "url-test",
+			"url":      "http://www.gstatic.com/generate_204",
+			"interval": 300,
+			"proxies":  proxyNames,
+		},
+		{
+			"name":    "Proxy",
+			"type":    "select",
+			"proxies": groupMembers,
+		},
+	}, nil
+}
+
+func buildClashRules(profile *ClientProfile) ([]string, error) {
+	if profile != nil && strings.TrimSpace(profile.RulesRaw) != "" {
+		return parseRulesRaw(profile.RulesRaw)
+	}
+	return clashRules(profile), nil
+}
+
+func singBoxRules(profile *ClientProfile) []map[string]any {
+	rules := []map[string]any{
+		{
+			"rule_set": []string{"geoip-private"},
+			"outbound": "DIRECT",
+		},
+	}
+	if hasRule(profile, "企业内网直连") {
+		rules = append(rules, map[string]any{
+			"domain_suffix": []string{"company.com", "corp.local"},
+			"outbound":      "DIRECT",
+		})
+	}
+	return rules
+}
+
+func hasRule(profile *ClientProfile, rule string) bool {
+	if profile == nil {
+		return false
+	}
+	for _, item := range profile.Rules {
+		if item == rule {
+			return true
+		}
+	}
+	return false
+}
+
+func parseProxyGroupsRaw(raw string, nodeList []nodes.Node) ([]map[string]any, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var wrapped struct {
+		ProxyGroups []map[string]any `yaml:"proxy-groups"`
+	}
+	content := raw
+	if !strings.Contains(raw, "proxy-groups:") {
+		content = "proxy-groups:\n" + indentYAML(raw, 2)
+	}
+	if err := yaml.Unmarshal([]byte(content), &wrapped); err != nil {
+		return nil, fmt.Errorf("代理组配置格式不正确")
+	}
+	for i := range wrapped.ProxyGroups {
+		if proxies, ok := wrapped.ProxyGroups[i]["proxies"].([]any); ok {
+			expanded := make([]any, 0, len(proxies))
+			for _, item := range proxies {
+				str, ok := item.(string)
+				if !ok {
+					expanded = append(expanded, item)
+					continue
+				}
+				values := expandNodePlaceholder(str, nodeList)
+				if len(values) == 0 {
+					expanded = append(expanded, str)
+					continue
+				}
+				for _, value := range values {
+					expanded = append(expanded, value)
+				}
+			}
+			wrapped.ProxyGroups[i]["proxies"] = dedupeAny(expanded)
+		}
+	}
+	return wrapped.ProxyGroups, nil
+}
+
+func parseRulesRaw(raw string) ([]string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var wrapped struct {
+		Rules []string `yaml:"rules"`
+	}
+	content := raw
+	if !strings.Contains(raw, "rules:") {
+		content = "rules:\n" + indentYAML(raw, 2)
+	}
+	if err := yaml.Unmarshal([]byte(content), &wrapped); err != nil {
+		return nil, fmt.Errorf("规则配置格式不正确")
+	}
+	return wrapped.Rules, nil
+}
+
+func expandNodePlaceholder(value string, nodeList []nodes.Node) []string {
+	value = strings.TrimSpace(value)
+	switch {
+	case value == "{{ALL_NODES}}":
+		return nodeNames(nodeList)
+	case strings.HasPrefix(value, "{{GROUP:") && strings.HasSuffix(value, "}}"):
+		group := strings.TrimSuffix(strings.TrimPrefix(value, "{{GROUP:"), "}}")
+		return nodeNamesBy(nodeList, func(node nodes.Node) bool { return node.Group == group })
+	case strings.HasPrefix(value, "{{REGION:") && strings.HasSuffix(value, "}}"):
+		region := strings.TrimSuffix(strings.TrimPrefix(value, "{{REGION:"), "}}")
+		return nodeNamesBy(nodeList, func(node nodes.Node) bool { return node.Region == region })
+	case strings.HasPrefix(value, "{{TAG:") && strings.HasSuffix(value, "}}"):
+		tag := strings.TrimSuffix(strings.TrimPrefix(value, "{{TAG:"), "}}")
+		return nodeNamesBy(nodeList, func(node nodes.Node) bool {
+			for _, item := range node.Tags {
+				if item == tag {
+					return true
+				}
+			}
+			return false
+		})
+	default:
+		return nil
+	}
+}
+
+func nodeNames(nodeList []nodes.Node) []string {
+	out := make([]string, 0, len(nodeList))
+	for _, node := range nodeList {
+		out = append(out, node.Name)
+	}
+	return out
+}
+
+func nodeNamesBy(nodeList []nodes.Node, match func(nodes.Node) bool) []string {
+	out := make([]string, 0, len(nodeList))
+	for _, node := range nodeList {
+		if match(node) {
+			out = append(out, node.Name)
+		}
+	}
+	return out
+}
+
+func dedupeAny(items []any) []any {
+	seen := map[string]struct{}{}
+	out := make([]any, 0, len(items))
+	for _, item := range items {
+		key := fmt.Sprintf("%v", item)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, item)
+	}
+	return out
+}
+
+func indentYAML(value string, spaces int) string {
+	prefix := strings.Repeat(" ", spaces)
+	lines := strings.Split(strings.TrimSpace(value), "\n")
+	for i := range lines {
+		lines[i] = prefix + lines[i]
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+func normalizeProfileYAML(value string) string {
+	return strings.TrimSpace(value)
+}
+
+func (s *Service) shareLinks(user *users.User, nodeList []nodes.Node) []string {
+	out := make([]string, 0, len(nodeList))
+	for _, node := range nodeList {
+		if link := shareLink(node, user); link != "" {
+			out = append(out, link)
+		}
+	}
+	return out
+}
+
+func shareLink(node nodes.Node, user *users.User) string {
+	name := url.QueryEscape(node.Name)
+	switch node.Protocol {
+	case "vmess":
+		payload := map[string]any{
+			"v":    "2",
+			"ps":   node.Name,
+			"add":  node.Host,
+			"port": fmt.Sprintf("%d", node.Port),
+			"id":   user.ProxyUUID,
+			"aid":  "0",
+			"scy":  "auto",
+			"net":  node.Transport,
+			"type": "none",
+			"host": nonEmpty(node.HostHeader, node.SNI),
+			"path": node.Path,
+			"tls":  node.Security,
+			"sni":  node.SNI,
+		}
+		raw, _ := json.Marshal(payload)
+		return "vmess://" + base64.StdEncoding.EncodeToString(raw)
+	case "vless":
+		values := url.Values{}
+		values.Set("type", node.Transport)
+		if node.Security != "none" {
+			values.Set("security", node.Security)
+		}
+		if node.SNI != "" {
+			values.Set("sni", node.SNI)
+		}
+		if node.Path != "" {
+			values.Set("path", node.Path)
+		}
+		if node.HostHeader != "" {
+			values.Set("host", node.HostHeader)
+		}
+		if node.PublicKey != "" {
+			values.Set("pbk", node.PublicKey)
+		}
+		if node.ShortID != "" {
+			values.Set("sid", node.ShortID)
+		}
+		return fmt.Sprintf("vless://%s@%s:%d?%s#%s", user.ProxyUUID, node.Host, node.Port, values.Encode(), name)
+	case "trojan":
+		values := url.Values{}
+		values.Set("security", nonEmpty(node.Security, "tls"))
+		values.Set("type", node.Transport)
+		if node.SNI != "" {
+			values.Set("sni", node.SNI)
+		}
+		if node.Path != "" {
+			values.Set("path", node.Path)
+		}
+		return fmt.Sprintf("trojan://%s@%s:%d?%s#%s", user.ProxyPassword, node.Host, node.Port, values.Encode(), name)
+	case "shadowsocks":
+		userInfo := fmt.Sprintf("%s:%s", nonEmpty(node.Cipher, user.ProxyMethod), user.ProxyPassword)
+		encoded := base64.RawURLEncoding.EncodeToString([]byte(userInfo))
+		return fmt.Sprintf("ss://%s@%s:%d#%s", encoded, node.Host, node.Port, name)
+	case "hysteria2":
+		values := url.Values{}
+		if node.SNI != "" {
+			values.Set("sni", node.SNI)
+		}
+		if node.AllowInsecure {
+			values.Set("insecure", "1")
+		}
+		return fmt.Sprintf("hy2://%s@%s:%d?%s#%s", user.ProxyPassword, node.Host, node.Port, values.Encode(), name)
+	default:
+		return ""
+	}
+}
+
 func randomToken(length int) string {
 	buf := make([]byte, (length/2)+1)
 	if _, err := rand.Read(buf); err != nil {
 		panic(err)
 	}
 	return hex.EncodeToString(buf)[:length]
+}
+
+func nonEmpty(value, fallback string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return fallback
+	}
+	return value
 }

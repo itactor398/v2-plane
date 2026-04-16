@@ -13,6 +13,7 @@ import (
 	"v2-plane/internal/config"
 	"v2-plane/internal/modules/audit"
 	"v2-plane/internal/modules/auth"
+	"v2-plane/internal/modules/nodes"
 	"v2-plane/internal/modules/permissions"
 	"v2-plane/internal/modules/subscriptions"
 	"v2-plane/internal/modules/users"
@@ -102,6 +103,71 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	assertBodyContains(t, settingsPage, "SSO 设置")
 	assertBodyContains(t, settingsPage, "PostgreSQL 设置")
 	assertBodyContains(t, settingsPage, "SQLite 文件")
+
+	userPage := performRequest(t, handler, http.MethodGet, "/user", "", []*http.Cookie{aliceCookie})
+	if userPage.Code != http.StatusOK {
+		t.Fatalf("expected user page 200, got %d", userPage.Code)
+	}
+	assertBodyContains(t, userPage, "订阅中心")
+	assertBodyContains(t, userPage, "可用节点")
+
+	nodesPage := performRequest(t, handler, http.MethodGet, "/admin/nodes", "", []*http.Cookie{adminCookie})
+	if nodesPage.Code != http.StatusOK {
+		t.Fatalf("expected nodes page 200, got %d", nodesPage.Code)
+	}
+	assertBodyContains(t, nodesPage, "节点管理")
+
+	createNode := performRequest(t, handler, http.MethodPost, "/admin/nodes/create", url.Values{
+		"name":            {"Smoke HK Edge"},
+		"group":           {"核心"},
+		"region":          {"香港"},
+		"protocol":        {"vless"},
+		"class_label":     {"Lv.1"},
+		"traffic_rate":    {"1.0"},
+		"host":            {"hk-edge.example.com"},
+		"port":            {"443"},
+		"security":        {"reality"},
+		"transport":       {"tcp"},
+		"sni":             {"gateway.example.com"},
+		"path":            {""},
+		"host_header":     {""},
+		"public_key":      {"pubkey-demo"},
+		"short_id":        {"abcd1234"},
+		"uuid":            {"uuid-demo"},
+		"password":        {""},
+		"cipher":          {""},
+		"allow_insecure":  {"false"},
+		"bandwidth_limit": {"8 TB"},
+		"tags":            {"IEPL,IPv4"},
+		"description":     {"smoke node"},
+		"enabled":         {"true"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, createNode, "/admin/nodes")
+
+	nodesPage = performRequest(t, handler, http.MethodGet, "/admin/nodes", "", []*http.Cookie{adminCookie})
+	assertBodyContains(t, nodesPage, "hk-edge.example.com")
+
+	subscriptionsPage := performRequest(t, handler, http.MethodGet, "/admin/subscriptions", "", []*http.Cookie{adminCookie})
+	if subscriptionsPage.Code != http.StatusOK {
+		t.Fatalf("expected subscriptions page 200, got %d", subscriptionsPage.Code)
+	}
+	assertBodyContains(t, subscriptionsPage, "客户端模板")
+
+	createProfile := performRequest(t, handler, http.MethodPost, "/admin/subscriptions/create", url.Values{
+		"name":             {"Smoke Clash Profile"},
+		"client_type":      {"clash"},
+		"description":      {"smoke test profile"},
+		"rules":            {"默认规则\n企业内网直连"},
+		"proxy_groups_raw": {"- name: 👉节点选择\n  type: select\n  proxies:\n    - '{{ALL_NODES}}'\n    - DIRECT"},
+		"rules_raw":        {"- MATCH,👉节点选择"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, createProfile, "/admin/subscriptions")
+
+	auditPage := performRequest(t, handler, http.MethodGet, "/admin/audit", "", []*http.Cookie{adminCookie})
+	if auditPage.Code != http.StatusOK {
+		t.Fatalf("expected audit page 200, got %d", auditPage.Code)
+	}
+	assertBodyContains(t, auditPage, "流量审计")
 }
 
 func newSQLiteBackedHandler(t *testing.T) http.Handler {
@@ -126,11 +192,12 @@ func newSQLiteBackedHandler(t *testing.T) http.Handler {
 
 	userService := users.NewService(sqliteStore)
 	permissionService := permissions.NewService(sqliteStore)
+	nodeService := nodes.NewService(sqliteStore)
 	authService := auth.NewService(userService, permissionService)
-	subscriptionService := subscriptions.NewService(sqliteStore)
+	subscriptionService := subscriptions.NewService(sqliteStore, userService, nodeService)
 	auditService := audit.NewService(sqliteStore)
 
-	return New(cfgManager, authService, userService, permissionService, subscriptionService, auditService)
+	return New(cfgManager, authService, userService, permissionService, nodeService, subscriptionService, auditService)
 }
 
 func performRequest(t *testing.T, handler http.Handler, method, target, body string, cookies []*http.Cookie) *httptest.ResponseRecorder {

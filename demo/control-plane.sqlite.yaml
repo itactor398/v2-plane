@@ -1,5 +1,5 @@
 server:
-  listen: "127.0.0.1:9090"
+  listen: "0.0.0.0:9090"
   public_base_url: "http://127.0.0.1:9090"
 
 database:

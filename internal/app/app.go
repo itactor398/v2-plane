@@ -18,6 +18,7 @@ import (
 	"v2-plane/internal/httpserver"
 	"v2-plane/internal/modules/audit"
 	"v2-plane/internal/modules/auth"
+	"v2-plane/internal/modules/nodes"
 	"v2-plane/internal/modules/permissions"
 	"v2-plane/internal/modules/subscriptions"
 	"v2-plane/internal/modules/users"
@@ -49,11 +50,12 @@ func New() *App {
 
 	userService := users.NewService(stateStore)
 	permissionService := permissions.NewService(stateStore)
+	nodeService := nodes.NewService(stateStore)
 	authService := auth.NewService(userService, permissionService)
-	subscriptionService := subscriptions.NewService(stateStore)
+	subscriptionService := subscriptions.NewService(stateStore, userService, nodeService)
 	auditService := audit.NewService(stateStore)
 
-	handler := httpserver.New(cfgManager, authService, userService, permissionService, subscriptionService, auditService)
+	handler := httpserver.New(cfgManager, authService, userService, permissionService, nodeService, subscriptionService, auditService)
 
 	return &App{
 		db: db,
@@ -178,7 +180,7 @@ func newPostgresStateStore(cfg config.Config, fallback *storage.FileStore) (stor
 }
 
 func bootstrapStateStore(src storage.Store, dst storage.Store) error {
-	keys := []string{"users", "permissions", "subscriptions", "audit_logs"}
+	keys := []string{"users", "permissions", "nodes", "subscriptions", "audit_logs", "traffic_records"}
 	for _, key := range keys {
 		var existing json.RawMessage
 		err := dst.Load(key, &existing)

@@ -12,6 +12,7 @@ import (
 	"v2-plane/internal/config"
 	"v2-plane/internal/modules/audit"
 	"v2-plane/internal/modules/auth"
+	"v2-plane/internal/modules/nodes"
 	"v2-plane/internal/modules/permissions"
 	"v2-plane/internal/modules/subscriptions"
 	"v2-plane/internal/modules/users"
@@ -26,15 +27,25 @@ type Server struct {
 	authService  *auth.Service
 	userService  *users.Service
 	permService  *permissions.Service
+	nodeService  *nodes.Service
 	subService   *subscriptions.Service
 	auditService *audit.Service
 }
 
-func New(cfgManager *config.Manager, authService *auth.Service, userService *users.Service, permService *permissions.Service, subService *subscriptions.Service, auditService *audit.Service) http.Handler {
+func New(cfgManager *config.Manager, authService *auth.Service, userService *users.Service, permService *permissions.Service, nodeService *nodes.Service, subService *subscriptions.Service, auditService *audit.Service) http.Handler {
 	tmpl := template.Must(template.New("").Funcs(template.FuncMap{
 		"join": strings.Join,
 		"add":  func(a, b int) int { return a + b },
 		"mul":  func(a, b int) int { return a * b },
+		"countAdmins": func(items []users.User) int {
+			total := 0
+			for _, item := range items {
+				if item.IsAdmin {
+					total++
+				}
+			}
+			return total
+		},
 	}).ParseFS(templateFS, "templates/*.gohtml"))
 
 	s := &Server{
@@ -43,6 +54,7 @@ func New(cfgManager *config.Manager, authService *auth.Service, userService *use
 		authService:  authService,
 		userService:  userService,
 		permService:  permService,
+		nodeService:  nodeService,
 		subService:   subService,
 		auditService: auditService,
 	}
@@ -68,6 +80,9 @@ func New(cfgManager *config.Manager, authService *auth.Service, userService *use
 	mux.HandleFunc("/admin/permissions/update", s.handlePermissionUpdate)
 	mux.HandleFunc("/admin/permissions/delete", s.handlePermissionDelete)
 	mux.HandleFunc("/admin/nodes", s.handleAdminNodes)
+	mux.HandleFunc("/admin/nodes/create", s.handleNodeCreate)
+	mux.HandleFunc("/admin/nodes/update", s.handleNodeUpdate)
+	mux.HandleFunc("/admin/nodes/delete", s.handleNodeDelete)
 	mux.HandleFunc("/admin/subscriptions", s.handleAdminSubscriptions)
 	mux.HandleFunc("/admin/subscriptions/create", s.handleSubscriptionProfileCreate)
 	mux.HandleFunc("/admin/subscriptions/update", s.handleSubscriptionProfileUpdate)
@@ -203,15 +218,26 @@ func (s *Server) handleUser(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusFound)
 		return
 	}
+	localUser := s.userService.FindByEmail(session.Email)
+	if localUser == nil {
+		http.Redirect(w, r, "/login", http.StatusFound)
+		return
+	}
+	trafficSummary := s.auditService.SummaryForUser(session.Email)
 	_ = s.tmpl.ExecuteTemplate(w, "user.gohtml", map[string]any{
-		"Title":          "用户中心",
-		"Email":          session.Email,
-		"UserName":       session.UserName,
-		"IsAdmin":        session.IsAdmin,
-		"LastLoginAt":    "just now",
-		"AccessReason":   session.AccessReason,
-		"Subscription":   s.subService.EnsureUser(session.Email, baseURL(r)),
-		"ClientProfiles": s.subService.ListProfiles(),
+		"Title":           "用户中心",
+		"Email":           session.Email,
+		"UserName":        session.UserName,
+		"IsAdmin":         session.IsAdmin,
+		"LastLoginAt":     localUser.LastLoginAt.Format("2006-01-02 15:04:05"),
+		"AccessReason":    session.AccessReason,
+		"Subscription":    s.subService.EnsureUser(session.Email, baseURL(r)),
+		"ClientProfiles":  s.subService.ListProfiles(),
+		"TrafficSummary":  trafficSummary,
+		"RecentTraffic":   s.auditService.RecentTrafficByUser(session.Email, 6),
+		"RecentEvents":    s.auditService.RecentLogsForUser(session.Email, 6),
+		"AvailableNodes":  s.nodeService.Enabled(),
+		"OnlineNodeTotal": countOnlineNodes(s.nodeService.Enabled()),
 	})
 }
 
@@ -569,12 +595,94 @@ func (s *Server) handleAdminNodes(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	total, online, enabled, onlineUsers := s.nodeService.Stats()
+	selectedNodeID, _ := strconv.ParseInt(r.URL.Query().Get("node_id"), 10, 64)
+	selectedNode := s.nodeService.ByID(selectedNodeID)
 	_ = s.tmpl.ExecuteTemplate(w, "admin_nodes.gohtml", map[string]any{
 		"Title":          "节点",
 		"CurrentAdmin":   session.Email,
 		"SidebarSection": "nodes",
 		"Now":            "now",
+		"Nodes":          s.nodeService.List(),
+		"SelectedNode":   selectedNode,
+		"TotalNodes":     total,
+		"OnlineNodes":    online,
+		"EnabledNodes":   enabled,
+		"OnlineUsers":    onlineUsers,
+		"Notice":         strings.TrimSpace(r.URL.Query().Get("notice")),
+		"Error":          strings.TrimSpace(r.URL.Query().Get("error")),
 	})
+}
+
+func (s *Server) handleNodeCreate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	session, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	input, err := parseNodeInput(r)
+	if err != nil {
+		s.auditService.Append("node.create", "error", fmt.Sprintf("%s failed to create node: %s", session.Email, err.Error()))
+		redirectNodes(w, r, 0, "", err.Error())
+		return
+	}
+	err = s.nodeService.Create(input)
+	if err != nil {
+		s.auditService.Append("node.create", "error", fmt.Sprintf("%s failed to create node: %s", session.Email, err.Error()))
+		redirectNodes(w, r, 0, "", err.Error())
+		return
+	}
+	s.auditService.Append("node.create", "success", fmt.Sprintf("%s created node %s", session.Email, r.FormValue("name")))
+	redirectNodes(w, r, 0, "节点已创建", "")
+}
+
+func (s *Server) handleNodeUpdate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	session, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	id, _ := strconv.ParseInt(r.FormValue("node_id"), 10, 64)
+	input, err := parseNodeInput(r)
+	if err != nil {
+		s.auditService.Append("node.update", "error", fmt.Sprintf("%s failed to update node %d: %s", session.Email, id, err.Error()))
+		redirectNodes(w, r, id, "", err.Error())
+		return
+	}
+	err = s.nodeService.Update(id, input)
+	if err != nil {
+		s.auditService.Append("node.update", "error", fmt.Sprintf("%s failed to update node %d: %s", session.Email, id, err.Error()))
+		redirectNodes(w, r, id, "", err.Error())
+		return
+	}
+	s.auditService.Append("node.update", "success", fmt.Sprintf("%s updated node %d", session.Email, id))
+	redirectNodes(w, r, id, "节点已更新", "")
+}
+
+func (s *Server) handleNodeDelete(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	session, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	id, _ := strconv.ParseInt(r.FormValue("node_id"), 10, 64)
+	err := s.nodeService.Delete(id)
+	if err != nil {
+		s.auditService.Append("node.delete", "error", fmt.Sprintf("%s failed to delete node %d: %s", session.Email, id, err.Error()))
+		redirectNodes(w, r, 0, "", err.Error())
+		return
+	}
+	s.auditService.Append("node.delete", "success", fmt.Sprintf("%s deleted node %d", session.Email, id))
+	redirectNodes(w, r, 0, "节点已删除", "")
 }
 
 func (s *Server) handleAdminSubscriptions(w http.ResponseWriter, r *http.Request) {
@@ -590,6 +698,12 @@ func (s *Server) handleAdminSubscriptions(w http.ResponseWriter, r *http.Request
 		}
 	}
 	userSubs := s.subService.ListUserSubscriptions(baseURL(r))
+	enabledProfiles := 0
+	for _, profile := range profiles {
+		if profile.Enabled {
+			enabledProfiles++
+		}
+	}
 	_ = s.tmpl.ExecuteTemplate(w, "admin_subscriptions.gohtml", map[string]any{
 		"Title":             "订阅",
 		"CurrentAdmin":      session.Email,
@@ -599,21 +713,45 @@ func (s *Server) handleAdminSubscriptions(w http.ResponseWriter, r *http.Request
 		"SelectedProfile":   selectedProfile,
 		"UserSubscriptions": userSubs,
 		"SampleAddress":     baseURL(r) + "/sub/{token}/{client}",
+		"TotalProfiles":     len(profiles),
+		"EnabledProfiles":   enabledProfiles,
+		"TotalUsers":        len(userSubs),
+		"Notice":            strings.TrimSpace(r.URL.Query().Get("notice")),
+		"Error":             strings.TrimSpace(r.URL.Query().Get("error")),
 	})
 }
 
 func (s *Server) handleSubscriptionProfileCreate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	session, ok := s.requireAdmin(w, r)
 	if !ok {
 		return
 	}
 	rules := splitLines(r.FormValue("rules"))
-	_ = s.subService.CreateProfile(r.FormValue("name"), r.FormValue("client_type"), r.FormValue("description"), rules)
+	if err := s.subService.CreateProfile(
+		r.FormValue("name"),
+		r.FormValue("client_type"),
+		r.FormValue("description"),
+		rules,
+		r.FormValue("proxy_groups_raw"),
+		r.FormValue("rules_raw"),
+	); err != nil {
+		s.auditService.Append("subscription.profile.create", "error", fmt.Sprintf("%s failed to create subscription profile: %s", session.Email, err.Error()))
+		redirectSubscriptions(w, r, 0, "", err.Error())
+		return
+	}
 	s.auditService.Append("subscription.profile.create", "success", fmt.Sprintf("%s created subscription profile %s", session.Email, r.FormValue("name")))
-	http.Redirect(w, r, "/admin/subscriptions", http.StatusFound)
+	redirectSubscriptions(w, r, 0, "订阅模板已创建", "")
 }
 
 func (s *Server) handleSubscriptionProfileUpdate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	session, ok := s.requireAdmin(w, r)
 	if !ok {
 		return
@@ -621,20 +759,41 @@ func (s *Server) handleSubscriptionProfileUpdate(w http.ResponseWriter, r *http.
 	id, _ := strconv.ParseInt(r.FormValue("profile_id"), 10, 64)
 	rules := splitLines(r.FormValue("rules"))
 	enabled := r.FormValue("enabled") == "true"
-	_ = s.subService.UpdateProfile(id, r.FormValue("name"), r.FormValue("client_type"), r.FormValue("description"), rules, enabled)
+	if err := s.subService.UpdateProfile(
+		id,
+		r.FormValue("name"),
+		r.FormValue("client_type"),
+		r.FormValue("description"),
+		rules,
+		r.FormValue("proxy_groups_raw"),
+		r.FormValue("rules_raw"),
+		enabled,
+	); err != nil {
+		s.auditService.Append("subscription.profile.update", "error", fmt.Sprintf("%s failed to update subscription profile %d: %s", session.Email, id, err.Error()))
+		redirectSubscriptions(w, r, id, "", err.Error())
+		return
+	}
 	s.auditService.Append("subscription.profile.update", "success", fmt.Sprintf("%s updated subscription profile %d", session.Email, id))
-	http.Redirect(w, r, "/admin/subscriptions", http.StatusFound)
+	redirectSubscriptions(w, r, id, "订阅模板已更新", "")
 }
 
 func (s *Server) handleSubscriptionProfileDelete(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	session, ok := s.requireAdmin(w, r)
 	if !ok {
 		return
 	}
 	id, _ := strconv.ParseInt(r.FormValue("profile_id"), 10, 64)
-	_ = s.subService.DeleteProfile(id)
+	if err := s.subService.DeleteProfile(id); err != nil {
+		s.auditService.Append("subscription.profile.delete", "error", fmt.Sprintf("%s failed to delete subscription profile %d: %s", session.Email, id, err.Error()))
+		redirectSubscriptions(w, r, 0, "", err.Error())
+		return
+	}
 	s.auditService.Append("subscription.profile.delete", "success", fmt.Sprintf("%s deleted subscription profile %d", session.Email, id))
-	http.Redirect(w, r, "/admin/subscriptions", http.StatusFound)
+	redirectSubscriptions(w, r, 0, "订阅模板已删除", "")
 }
 
 func (s *Server) handleAdminAudit(w http.ResponseWriter, r *http.Request) {
@@ -642,11 +801,16 @@ func (s *Server) handleAdminAudit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	overview := s.auditService.Overview()
 	_ = s.tmpl.ExecuteTemplate(w, "admin_audit.gohtml", map[string]any{
-		"Title":          "审计",
-		"CurrentAdmin":   session.Email,
-		"SidebarSection": "audit",
-		"Now":            "now",
+		"Title":           "审计",
+		"CurrentAdmin":    session.Email,
+		"SidebarSection":  "audit",
+		"Now":             "now",
+		"Overview":        overview,
+		"RecentTraffic":   s.auditService.RecentTraffic(10),
+		"NodeTraffic":     s.auditService.NodeTraffic(8),
+		"RecentAuditLogs": s.auditService.List(),
 	})
 }
 
@@ -792,10 +956,88 @@ func redirectSettingsWithNotice(w http.ResponseWriter, r *http.Request, message 
 	http.Redirect(w, r, target, http.StatusFound)
 }
 
+func redirectNodes(w http.ResponseWriter, r *http.Request, nodeID int64, notice, message string) {
+	target := "/admin/nodes"
+	values := url.Values{}
+	if nodeID > 0 {
+		values.Set("node_id", strconv.FormatInt(nodeID, 10))
+	}
+	if notice != "" {
+		values.Set("notice", notice)
+	}
+	if message != "" {
+		values.Set("error", message)
+	}
+	if encoded := values.Encode(); encoded != "" {
+		target += "?" + encoded
+	}
+	http.Redirect(w, r, target, http.StatusFound)
+}
+
+func redirectSubscriptions(w http.ResponseWriter, r *http.Request, profileID int64, notice, message string) {
+	target := "/admin/subscriptions"
+	values := url.Values{}
+	if profileID > 0 {
+		values.Set("profile_id", strconv.FormatInt(profileID, 10))
+	}
+	if notice != "" {
+		values.Set("notice", notice)
+	}
+	if message != "" {
+		values.Set("error", message)
+	}
+	if encoded := values.Encode(); encoded != "" {
+		target += "?" + encoded
+	}
+	http.Redirect(w, r, target, http.StatusFound)
+}
+
 func normalizeActor(value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return "unknown"
 	}
 	return value
+}
+
+func countOnlineNodes(nodes []nodes.Node) int {
+	total := 0
+	for _, node := range nodes {
+		if node.Online {
+			total++
+		}
+	}
+	return total
+}
+
+func parseNodeInput(r *http.Request) (nodes.Input, error) {
+	port, err := nodes.ParsePort(r.FormValue("port"))
+	if err != nil {
+		return nodes.Input{}, fmt.Errorf("端口格式不正确")
+	}
+	return nodes.Input{
+		Name:           r.FormValue("name"),
+		Group:          r.FormValue("group"),
+		Region:         r.FormValue("region"),
+		Protocol:       r.FormValue("protocol"),
+		ClassLabel:     r.FormValue("class_label"),
+		TrafficRate:    r.FormValue("traffic_rate"),
+		Host:           r.FormValue("host"),
+		Port:           port,
+		Security:       r.FormValue("security"),
+		Transport:      r.FormValue("transport"),
+		SNI:            r.FormValue("sni"),
+		Path:           r.FormValue("path"),
+		HostHeader:     r.FormValue("host_header"),
+		PublicKey:      r.FormValue("public_key"),
+		ShortID:        r.FormValue("short_id"),
+		UUID:           r.FormValue("uuid"),
+		Password:       r.FormValue("password"),
+		Cipher:         r.FormValue("cipher"),
+		AllowInsecure:  r.FormValue("allow_insecure") == "true",
+		BandwidthLimit: r.FormValue("bandwidth_limit"),
+		Tags:           r.FormValue("tags"),
+		Description:    r.FormValue("description"),
+		Enabled:        r.FormValue("enabled") != "false",
+	}, nil
 }

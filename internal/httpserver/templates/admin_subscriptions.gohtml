@@ -6,44 +6,104 @@
   <title>{{ .Title }}</title>
   <style>
     :root {
-      --bg:#f5f6f8; --panel:#ffffff; --ink:#1f2937; --muted:#6b7280;
-      --line:#e5e7eb; --soft:#f3f4f6; --shadow:0 14px 34px rgba(15,23,42,0.06);
+      --bg:#f5f6f8; --panel:#fff; --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb; --soft:#f3f4f6;
+      --shadow:0 14px 34px rgba(15,23,42,.06); --ok:#047857; --danger:#b42318; --blue:#1d4ed8;
     }
     * { box-sizing:border-box; }
     body { margin:0; font-family:"Avenir Next","Segoe UI","PingFang SC","Noto Sans SC","Helvetica Neue",sans-serif; color:var(--ink); background:var(--bg); }
     .sidebar { position:fixed; top:0; left:0; bottom:0; width:240px; padding:28px 18px; background:#fff; border-right:1px solid var(--line); }
     .brand { margin-bottom:26px; padding:0 10px; font-size:14px; color:var(--muted); font-weight:600; text-transform:uppercase; }
     .nav { display:grid; gap:6px; }
+    .nav-collapsible { display:grid; gap:6px; }
+    .nav-collapsible summary { list-style:none; }
+    .nav-collapsible summary::-webkit-details-marker { display:none; }
+    .nav-group {
+      display:flex; align-items:center; justify-content:space-between; min-height:44px; padding:0 12px;
+      color:var(--muted); font-size:14px; font-weight:600; border-radius:12px; cursor:pointer; user-select:none;
+    }
+    .nav-group:hover { background:var(--soft); color:var(--ink); }
+    .nav-group::after { content:"▸"; font-size:11px; transition:transform .16s ease; }
+    .nav-collapsible[open] .nav-group::after { transform:rotate(90deg); }
+    .nav-submenu { display:grid; gap:6px; }
+    .nav a.subnav { margin-left:10px; padding-left:18px; min-height:40px; font-size:13px; }
     .nav a { display:flex; align-items:center; min-height:44px; padding:0 12px; border-radius:12px; text-decoration:none; color:var(--muted); font-size:14px; font-weight:600; }
     .nav a.active { background:var(--soft); color:var(--ink); }
     .content { margin-left:240px; min-height:100vh; padding:28px; }
     .topbar { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-bottom:20px; }
-    .topbar h1 { margin:0; font-size:28px; }
+    .topbar h1 { margin:0; font-size:28px; letter-spacing:-.03em; }
     .topbar p { margin:6px 0 0; color:var(--muted); font-size:14px; }
     .topbar-actions { display:flex; gap:10px; }
     .topbar-actions a { display:inline-flex; align-items:center; justify-content:center; min-height:40px; padding:0 14px; border-radius:12px; border:1px solid var(--line); background:#fff; color:var(--ink); text-decoration:none; font-size:14px; font-weight:600; }
-    .grid { display:grid; gap:16px; }
+    .flash { margin-bottom:16px; padding:12px 14px; border-radius:14px; font-size:14px; line-height:1.6; }
+    .flash-notice { color:var(--ok); background:rgba(4,120,87,.08); border:1px solid rgba(4,120,87,.18); }
+    .flash-error { color:var(--danger); background:rgba(180,35,24,.08); border:1px solid rgba(180,35,24,.18); }
+    .stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin-bottom:16px; }
+    .stat { padding:18px 20px; border-radius:20px; background:#fff; border:1px solid var(--line); box-shadow:var(--shadow); }
+    .stat span { display:block; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; margin-bottom:8px; }
+    .stat strong { display:block; font-size:26px; letter-spacing:-.04em; }
+    .layout { display:grid; gap:16px; }
     .card { background:var(--panel); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow); overflow:hidden; }
-    .card-head { display:flex; justify-content:space-between; align-items:center; padding:18px 20px; border-bottom:1px solid var(--line); }
+    .card-head { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:18px 20px; border-bottom:1px solid var(--line); }
     .card-head h2 { margin:0; font-size:18px; }
+    .card-head p { margin:6px 0 0; color:var(--muted); font-size:13px; }
+    .card-head .primary, .actions button, .dialog-actions button {
+      display:inline-flex; align-items:center; justify-content:center; min-height:36px; padding:0 12px; border-radius:10px;
+      border:1px solid var(--line); background:#fff; color:var(--ink); font-size:13px; font-weight:700; cursor:pointer; text-decoration:none;
+    }
+    .card-head .primary, .dialog-actions .primary { background:#111827; border-color:#111827; color:#fff; }
     .meta { padding:18px 20px; color:var(--muted); font-size:14px; }
     table { width:100%; border-collapse:collapse; }
     th, td { padding:14px 16px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; font-size:14px; }
     th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; background:#fbfcfd; }
     tr:last-child td { border-bottom:0; }
-    .form { padding:20px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+    .token { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:#145b7d; font-size:12px; word-break:break-all; }
+    .badge { display:inline-flex; padding:5px 8px; border-radius:999px; font-size:12px; font-weight:700; }
+    .badge-ok { color:var(--ok); background:rgba(4,120,87,.12); }
+    .badge-off { color:var(--danger); background:rgba(180,35,24,.12); }
+    .badge-soft { color:var(--blue); background:rgba(29,78,216,.08); }
+    .actions { display:flex; flex-wrap:wrap; gap:8px; }
+    .actions form { margin:0; }
+    .actions .delete { color:var(--danger); border-color:rgba(180,35,24,.25); background:rgba(180,35,24,.06); }
+    .modal {
+      position:fixed; inset:0; display:none; align-items:center; justify-content:center;
+      background:rgba(15,23,42,.28); padding:24px; z-index:30;
+    }
+    .modal.open { display:flex; }
+    .dialog {
+      width:min(960px,100%);
+      max-height:min(92vh, 980px);
+      overflow:auto;
+      background:#fff;
+      border:1px solid var(--line);
+      border-radius:24px;
+      box-shadow:0 24px 70px rgba(15,23,42,.16);
+    }
+    .dialog-head {
+      display:flex; justify-content:space-between; align-items:center; gap:16px;
+      padding:18px 20px; border-bottom:1px solid var(--line);
+      position:sticky; top:0; background:#fff; z-index:2;
+    }
+    .dialog-head h3 { margin:0; font-size:18px; }
+    .dialog-body { padding:20px; }
+    .form { display:grid; gap:16px; grid-template-columns:repeat(2,minmax(0,1fr)); }
     .field { display:grid; gap:6px; }
-    .field label { color:var(--muted); font-size:12px; font-weight:600; text-transform:uppercase; }
-    .field input, .field select, .field textarea { min-height:42px; padding:0 12px; border:1px solid var(--line); border-radius:12px; background:#fff; color:var(--ink); font-size:14px; outline:none; }
+    .field label { color:var(--muted); font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; }
+    .field input, .field select, .field textarea { min-height:42px; padding:0 12px; border:1px solid var(--line); border-radius:12px; background:#fff; color:var(--ink); font-size:14px; }
     .field textarea { min-height:110px; padding:12px; resize:vertical; }
-    .actions { display:flex; justify-content:flex-end; gap:10px; padding:0 20px 20px; }
-    .actions button { min-height:40px; padding:0 14px; border-radius:12px; border:1px solid var(--line); background:#fff; color:var(--ink); font-size:14px; font-weight:600; cursor:pointer; }
-    .actions .primary { background:#111827; border-color:#111827; color:#fff; }
-    .token { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color:#145b7d; font-size:12px; word-break:break-all; }
+    .inline-actions { display:flex; flex-wrap:wrap; gap:8px; }
+    .inline-actions button {
+      min-height:34px; padding:0 12px; border-radius:10px; border:1px solid var(--line); background:#fff; color:var(--ink); font-size:13px; font-weight:700; cursor:pointer;
+    }
+    .dialog-actions { display:flex; justify-content:flex-end; gap:10px; padding:0 20px 20px; }
+    @media (max-width: 1080px) {
+      .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    }
     @media (max-width: 760px) {
       .sidebar { position:static; width:auto; border-right:0; border-bottom:1px solid var(--line); }
       .content { margin-left:0; padding:18px; }
       .topbar { flex-direction:column; align-items:flex-start; }
+      .stats { grid-template-columns:1fr; }
+      .dialog { width:100%; }
       .form { grid-template-columns:1fr; }
       .card { overflow-x:auto; }
       table { min-width:920px; }
@@ -52,137 +112,412 @@
 </head>
 <body>
   <aside class="sidebar">
-    <div class="brand">Auth Bridge</div>
+    <div class="brand">v2-plan</div>
     <nav class="nav">
       <a class="{{ if eq .SidebarSection "dashboard" }}active{{ end }}" href="/admin/dashboard">仪表板</a>
       <a class="{{ if eq .SidebarSection "users" }}active{{ end }}" href="/admin/users">用户列表</a>
       <a class="{{ if eq .SidebarSection "permissions" }}active{{ end }}" href="/admin/permissions">权限控制</a>
-      <a class="{{ if eq .SidebarSection "nodes" }}active{{ end }}" href="/admin/nodes">节点</a>
-      <a class="{{ if eq .SidebarSection "subscriptions" }}active{{ end }}" href="/admin/subscriptions">订阅</a>
-      <a class="{{ if eq .SidebarSection "audit" }}active{{ end }}" href="/admin/audit">审计</a>
+      <details class="nav-collapsible" {{ if or (eq .SidebarSection "nodes") (eq .SidebarSection "subscriptions") (eq .SidebarSection "audit") }}open{{ end }}>
+        <summary class="nav-group">v2-plan</summary>
+        <div class="nav-submenu">
+          <a class="subnav {{ if eq .SidebarSection "nodes" }}active{{ end }}" href="/admin/nodes">节点</a>
+          <a class="subnav {{ if eq .SidebarSection "subscriptions" }}active{{ end }}" href="/admin/subscriptions">订阅</a>
+          <a class="subnav {{ if eq .SidebarSection "audit" }}active{{ end }}" href="/admin/audit">审计</a>
+        </div>
+      </details>
       <a class="{{ if eq .SidebarSection "settings" }}active{{ end }}" href="/admin/settings">管理员设置</a>
       <a class="{{ if eq .SidebarSection "logs" }}active{{ end }}" href="/admin/logs">日志</a>
     </nav>
   </aside>
+
   <main class="content">
     <div class="topbar">
       <div>
-        <h1>订阅</h1>
+        <h1>订阅管理</h1>
         <p>{{ .CurrentAdmin }}</p>
       </div>
-      <div class="topbar-actions"><a href="/logout">退出</a></div>
+      <div class="topbar-actions">
+        <a href="/logout">退出</a>
+      </div>
     </div>
 
-    <section class="card">
-      <div class="card-head"><h2>订阅地址规则</h2></div>
-      <div class="meta">通用订阅地址格式：{{ .SampleAddress }}</div>
+    {{ if .Notice }}<div class="flash flash-notice">{{ .Notice }}</div>{{ end }}
+    {{ if .Error }}<div class="flash flash-error">{{ .Error }}</div>{{ end }}
+
+    <section class="stats">
+      <div class="stat">
+        <span>模板总数</span>
+        <strong>{{ .TotalProfiles }}</strong>
+      </div>
+      <div class="stat">
+        <span>启用模板</span>
+        <strong>{{ .EnabledProfiles }}</strong>
+      </div>
+      <div class="stat">
+        <span>订阅用户</span>
+        <strong>{{ .TotalUsers }}</strong>
+      </div>
+      <div class="stat">
+        <span>地址规则</span>
+        <strong>{{ .SampleAddress }}</strong>
+      </div>
     </section>
 
-    <section class="card">
-      <div class="card-head"><h2>{{ if .SelectedProfile }}编辑模板{{ else }}新增模板{{ end }}</h2></div>
-      <form method="post" action="{{ if .SelectedProfile }}/admin/subscriptions/update{{ else }}/admin/subscriptions/create{{ end }}">
-        <div class="form">
-          {{ if .SelectedProfile }}<input type="hidden" name="profile_id" value="{{ .SelectedProfile.ID }}">{{ end }}
-          <div class="field">
-            <label>名称</label>
-            <input type="text" name="name" value="{{ if .SelectedProfile }}{{ .SelectedProfile.Name }}{{ end }}">
+    <section class="layout">
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2>订阅地址规则</h2>
+            <p>当前通用订阅地址格式和模板总览。</p>
           </div>
-          <div class="field">
-            <label>客户端类型</label>
-            <select name="client_type">
-              <option value="clash" {{ if and .SelectedProfile (eq .SelectedProfile.ClientType "clash") }}selected{{ end }}>clash</option>
-              <option value="singbox" {{ if and .SelectedProfile (eq .SelectedProfile.ClientType "singbox") }}selected{{ end }}>singbox</option>
-              <option value="v2ray" {{ if and .SelectedProfile (eq .SelectedProfile.ClientType "v2ray") }}selected{{ end }}>v2ray</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>状态</label>
-            <select name="enabled">
-              <option value="true" {{ if or (not .SelectedProfile) .SelectedProfile.Enabled }}selected{{ end }}>启用</option>
-              <option value="false" {{ if and .SelectedProfile (not .SelectedProfile.Enabled) }}selected{{ end }}>停用</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>说明</label>
-            <input type="text" name="description" value="{{ if .SelectedProfile }}{{ .SelectedProfile.Description }}{{ end }}">
-          </div>
-          <div class="field" style="grid-column:1 / -1;">
-            <label>规则（每行一条）</label>
-            <textarea name="rules">{{ if .SelectedProfile }}{{ range .SelectedProfile.Rules }}{{ . }}
-{{ end }}{{ end }}</textarea>
+          <button class="primary" type="button" id="open-create-profile">新增模板</button>
+        </div>
+        <div class="meta">当前通用订阅地址格式：<span class="token">{{ .SampleAddress }}</span></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2>客户端模板</h2>
+            <p>管理不同客户端的订阅模板和规则包。</p>
           </div>
         </div>
-        <div class="actions">
-          <button type="button" onclick="window.location.href='/admin/subscriptions'">取消</button>
+        <table>
+          <thead>
+            <tr>
+              <th>名称</th>
+              <th>客户端类型</th>
+              <th>状态</th>
+              <th>规则</th>
+              <th>说明</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{ range .Profiles }}
+            <tr>
+              <td>{{ .Name }}</td>
+              <td><span class="badge badge-soft">{{ .ClientType }}</span></td>
+              <td>{{ if .Enabled }}<span class="badge badge-ok">已启用</span>{{ else }}<span class="badge badge-off">已停用</span>{{ end }}</td>
+              <td>{{ join .Rules " / " }}</td>
+              <td>{{ .Description }}</td>
+              <td>
+                <div class="actions">
+                  <button
+                    type="button"
+                    class="edit-profile"
+                    data-id="{{ .ID }}"
+                    data-name="{{ .Name }}"
+                    data-client-type="{{ .ClientType }}"
+                    data-enabled="{{ if .Enabled }}true{{ else }}false{{ end }}"
+                    data-description="{{ .Description }}"
+                    data-rules="{{ range $i, $v := .Rules }}{{ if $i }}&#10;{{ end }}{{ $v }}{{ end }}"
+                    data-proxy-groups-raw="{{ .ProxyGroupsRaw }}"
+                    data-rules-raw="{{ .RulesRaw }}"
+                  >编辑</button>
+                  <form method="post" action="/admin/subscriptions/delete" onsubmit="return confirm('确认删除该模板？');">
+                    <input type="hidden" name="profile_id" value="{{ .ID }}">
+                    <button class="delete" type="submit">删除</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+            {{ end }}
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2>用户订阅清单</h2>
+            <p>展示当前用户已经生成的订阅地址。</p>
+          </div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>用户邮箱</th>
+              <th>Token</th>
+              <th>通用订阅</th>
+              <th>Clash</th>
+              <th>SingBox</th>
+              <th>V2Ray</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{ range .UserSubscriptions }}
+            <tr>
+              <td>{{ .Email }}</td>
+              <td><span class="token">{{ .Token }}</span></td>
+              <td><span class="token">{{ index .URLs "universal" }}</span></td>
+              <td><span class="token">{{ index .URLs "clash" }}</span></td>
+              <td><span class="token">{{ index .URLs "singbox" }}</span></td>
+              <td><span class="token">{{ index .URLs "v2ray" }}</span></td>
+            </tr>
+            {{ end }}
+          </tbody>
+        </table>
+      </section>
+    </section>
+  </main>
+
+  <div id="create-profile-modal" class="modal">
+    <div class="dialog">
+      <div class="dialog-head">
+        <h3>新增模板</h3>
+        <button type="button" class="close-modal">关闭</button>
+      </div>
+      <form method="post" action="/admin/subscriptions/create">
+        <div class="dialog-body">
+          <div class="form">
+            <div class="field">
+              <label>模板名称</label>
+              <input type="text" name="name">
+            </div>
+            <div class="field">
+              <label>客户端类型</label>
+              <select name="client_type" id="create-client-type">
+                <option value="clash">clash</option>
+                <option value="singbox">singbox</option>
+                <option value="v2ray">v2ray</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>状态</label>
+              <select name="enabled">
+                <option value="true">启用</option>
+                <option value="false">停用</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>说明</label>
+              <input type="text" name="description">
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>规则（每行一条）</label>
+              <textarea name="rules"></textarea>
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>Proxy Groups（Clash）</label>
+              <div class="inline-actions">
+                <button type="button" class="fill-clash-example">填充 Clash 示例模板</button>
+              </div>
+              <textarea name="proxy_groups_raw" placeholder="支持直接粘贴 proxy-groups 片段；可用占位符：{{`{{ALL_NODES}}`}}、{{`{{GROUP:核心}}`}}、{{`{{REGION:香港}}`}}、{{`{{TAG:试用}}`}}"></textarea>
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>Rules（Clash）</label>
+              <textarea name="rules_raw" placeholder="支持直接粘贴 rules 片段；按 YAML 列表格式编写"></textarea>
+            </div>
+          </div>
+        </div>
+        <div class="dialog-actions">
+          <button type="button" class="close-modal">取消</button>
           <button class="primary" type="submit">保存</button>
         </div>
       </form>
-    </section>
+    </div>
+  </div>
 
-    <section class="card">
-      <div class="card-head"><h2>客户端模板</h2></div>
-      <table>
-        <thead>
-          <tr>
-            <th>名称</th>
-            <th>客户端类型</th>
-            <th>状态</th>
-            <th>规则</th>
-            <th>说明</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          {{ range .Profiles }}
-          <tr>
-            <td>{{ .Name }}</td>
-            <td>{{ .ClientType }}</td>
-            <td>{{ if .Enabled }}已启用{{ else }}已停用{{ end }}</td>
-            <td>{{ join .Rules " / " }}</td>
-            <td>{{ .Description }}</td>
-            <td>
-              <form method="get" action="/admin/subscriptions" style="display:inline;">
-                <input type="hidden" name="profile_id" value="{{ .ID }}">
-                <button type="submit">编辑</button>
-              </form>
-              <form method="post" action="/admin/subscriptions/delete" style="display:inline;">
-                <input type="hidden" name="profile_id" value="{{ .ID }}">
-                <button type="submit">删除</button>
-              </form>
-            </td>
-          </tr>
-          {{ end }}
-        </tbody>
-      </table>
-    </section>
+  <div id="edit-profile-modal" class="modal">
+    <div class="dialog">
+      <div class="dialog-head">
+        <h3>编辑模板</h3>
+        <button type="button" class="close-modal">关闭</button>
+      </div>
+      <form method="post" action="/admin/subscriptions/update">
+        <input type="hidden" name="profile_id" id="edit-profile-id">
+        <div class="dialog-body">
+          <div class="form">
+            <div class="field">
+              <label>模板名称</label>
+              <input type="text" name="name" id="edit-profile-name">
+            </div>
+            <div class="field">
+              <label>客户端类型</label>
+              <select name="client_type" id="edit-profile-client-type">
+                <option value="clash">clash</option>
+                <option value="singbox">singbox</option>
+                <option value="v2ray">v2ray</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>状态</label>
+              <select name="enabled" id="edit-profile-enabled">
+                <option value="true">启用</option>
+                <option value="false">停用</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>说明</label>
+              <input type="text" name="description" id="edit-profile-description">
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>规则（每行一条）</label>
+              <textarea name="rules" id="edit-profile-rules"></textarea>
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>Proxy Groups（Clash）</label>
+              <div class="inline-actions">
+                <button type="button" class="fill-clash-example">填充 Clash 示例模板</button>
+              </div>
+              <textarea name="proxy_groups_raw" id="edit-profile-proxy-groups" placeholder="支持直接粘贴 proxy-groups 片段；可用占位符：{{`{{ALL_NODES}}`}}、{{`{{GROUP:核心}}`}}、{{`{{REGION:香港}}`}}、{{`{{TAG:试用}}`}}"></textarea>
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>Rules（Clash）</label>
+              <textarea name="rules_raw" id="edit-profile-rules-raw" placeholder="支持直接粘贴 rules 片段；按 YAML 列表格式编写"></textarea>
+            </div>
+          </div>
+        </div>
+        <div class="dialog-actions">
+          <button type="button" class="close-modal">取消</button>
+          <button class="primary" type="submit">保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
-    <section class="card">
-      <div class="card-head"><h2>用户订阅清单</h2></div>
-      <table>
-        <thead>
-          <tr>
-            <th>用户邮箱</th>
-            <th>Token</th>
-            <th>通用订阅</th>
-            <th>Clash</th>
-            <th>sing-box</th>
-            <th>v2ray</th>
-          </tr>
-        </thead>
-        <tbody>
-          {{ range .UserSubscriptions }}
-          <tr>
-            <td>{{ .Email }}</td>
-            <td><span class="token">{{ .Token }}</span></td>
-            <td><span class="token">{{ index .URLs "universal" }}</span></td>
-            <td><span class="token">{{ index .URLs "clash" }}</span></td>
-            <td><span class="token">{{ index .URLs "singbox" }}</span></td>
-            <td><span class="token">{{ index .URLs "v2ray" }}</span></td>
-          </tr>
-          {{ end }}
-        </tbody>
-      </table>
-    </section>
-  </main>
+  <script>
+    const createProfileModal = document.getElementById('create-profile-modal');
+    const editProfileModal = document.getElementById('edit-profile-modal');
+    const openCreateProfileButton = document.getElementById('open-create-profile');
+    const closeModalButtons = document.querySelectorAll('.close-modal');
+    const editButtons = document.querySelectorAll('.edit-profile');
+
+    function openModal(modal) {
+      modal.classList.add('open');
+    }
+
+    function closeModal(modal) {
+      modal.classList.remove('open');
+    }
+
+    function fillClashExample(scope) {
+      const rulesTagField = scope.querySelector('textarea[name="rules"]');
+      const groupsField = scope.querySelector('textarea[name="proxy_groups_raw"]');
+      const rulesField = scope.querySelector('textarea[name="rules_raw"]');
+      const clientTypeField = scope.querySelector('select[name="client_type"]');
+
+      if (clientTypeField) {
+        clientTypeField.value = 'clash';
+      }
+      if (rulesTagField) {
+        rulesTagField.value = '默认规则\n企业内网直连\nAI 分流\n媒体分流';
+      }
+        if (groupsField) {
+          groupsField.value = `- name: 👉节点选择
+  type: select
+  proxies:
+    - '{{`{{ALL_NODES}}`}}'
+    - DIRECT
+
+- name: 🌍国外媒体
+  type: select
+  proxies:
+    - 👉节点选择
+    - '{{`{{ALL_NODES}}`}}'
+    - DIRECT
+
+- name: 🤖国外AI
+  type: select
+  proxies:
+    - 👉节点选择
+    - '{{`{{ALL_NODES}}`}}'
+    - DIRECT
+
+- name: 🍎苹果服务
+  type: select
+  proxies:
+    - DIRECT
+    - 👉节点选择
+
+- name: 📺哔哩哔哩
+  type: select
+  proxies:
+    - DIRECT
+    - 👉节点选择
+
+- name: 🎮Steam
+  type: select
+  proxies:
+    - DIRECT
+    - 👉节点选择
+
+- name: ⚓️其他流量
+  type: select
+  proxies:
+    - 👉节点选择
+    - DIRECT`;
+      }
+      if (rulesField) {
+        rulesField.value = `- DOMAIN-SUFFIX,smtp,DIRECT
+- DOMAIN-KEYWORD,aria2,DIRECT
+- DOMAIN-KEYWORD,openai,🤖国外AI
+- DOMAIN-SUFFIX,chatgpt.com,🤖国外AI
+- DOMAIN-SUFFIX,claude.ai,🤖国外AI
+- DOMAIN-SUFFIX,anthropic.com,🤖国外AI
+- DOMAIN-SUFFIX,gemini.google,🤖国外AI
+- DOMAIN-SUFFIX,notebooklm.google,🤖国外AI
+- DOMAIN-SUFFIX,apple.com,🍎苹果服务
+- DOMAIN-SUFFIX,icloud.com,🍎苹果服务
+- DOMAIN-SUFFIX,mzstatic.com,🍎苹果服务
+- DOMAIN-SUFFIX,bilibili.com,📺哔哩哔哩
+- DOMAIN-SUFFIX,bilivideo.com,📺哔哩哔哩
+- DOMAIN-SUFFIX,biliapi.com,📺哔哩哔哩
+- DOMAIN-SUFFIX,steampowered.com,🎮Steam
+- DOMAIN-SUFFIX,steamcommunity.com,🎮Steam
+- DOMAIN-SUFFIX,steamstatic.com,🎮Steam
+- DOMAIN-SUFFIX,youtube.com,🌍国外媒体
+- DOMAIN-SUFFIX,googlevideo.com,🌍国外媒体
+- DOMAIN-SUFFIX,netflix.com,🌍国外媒体
+- DOMAIN-SUFFIX,nflxvideo.net,🌍国外媒体
+- DOMAIN-SUFFIX,disneyplus.com,🌍国外媒体
+- DOMAIN-SUFFIX,hbomax.com,🌍国外媒体
+- DOMAIN-SUFFIX,spotify.com,🌍国外媒体
+- DOMAIN-SUFFIX,twitch.tv,🌍国外媒体
+- GEOIP,PRIVATE,DIRECT
+- GEOIP,CN,DIRECT
+- MATCH,⚓️其他流量`;
+      }
+    }
+
+    openCreateProfileButton.addEventListener('click', () => openModal(createProfileModal));
+
+    editButtons.forEach((button) => {
+      button.addEventListener('click', () => {
+        document.getElementById('edit-profile-id').value = button.dataset.id;
+        document.getElementById('edit-profile-name').value = button.dataset.name;
+        document.getElementById('edit-profile-client-type').value = button.dataset.clientType;
+        document.getElementById('edit-profile-enabled').value = button.dataset.enabled;
+        document.getElementById('edit-profile-description').value = button.dataset.description;
+        document.getElementById('edit-profile-rules').value = button.dataset.rules;
+        document.getElementById('edit-profile-proxy-groups').value = button.dataset.proxyGroupsRaw;
+        document.getElementById('edit-profile-rules-raw').value = button.dataset.rulesRaw;
+        openModal(editProfileModal);
+      });
+    });
+
+    document.querySelectorAll('.fill-clash-example').forEach((button) => {
+      button.addEventListener('click', () => {
+        const modal = button.closest('.modal');
+        fillClashExample(modal);
+      });
+    });
+
+    closeModalButtons.forEach((button) => {
+      button.addEventListener('click', () => {
+        const modal = button.closest('.modal');
+        if (modal) closeModal(modal);
+      });
+    });
+
+    document.querySelectorAll('.modal').forEach((modal) => {
+      modal.addEventListener('click', (event) => {
+        if (event.target === modal) {
+          closeModal(modal);
+        }
+      });
+    });
+  </script>
 </body>
 </html>

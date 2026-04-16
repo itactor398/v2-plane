@@ -1,22 +1,29 @@
 package users
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
 	"v2-plane/internal/storage"
 )
 
 type User struct {
-	ID          int64
-	Email       string
-	UserName    string
-	Status      string
-	Providers   []string
-	IsAdmin     bool
-	LastLoginAt time.Time
+	ID            int64
+	Email         string
+	UserName      string
+	Status        string
+	Providers     []string
+	IsAdmin       bool
+	ProxyUUID     string
+	ProxyPassword string
+	ProxyMethod   string
+	LastLoginAt   time.Time
 }
 
 type Service struct {
@@ -119,6 +126,7 @@ func (s *Service) SyncIdentity(email, userName, provider string, isAdmin bool) U
 			s.users[i].LastLoginAt = time.Now()
 			s.users[i].IsAdmin = isAdmin
 			s.users[i].UserName = userName
+			ensureProxyIdentity(&s.users[i])
 			if !contains(s.users[i].Providers, provider) {
 				s.users[i].Providers = append(s.users[i].Providers, provider)
 			}
@@ -136,6 +144,7 @@ func (s *Service) SyncIdentity(email, userName, provider string, isAdmin bool) U
 		IsAdmin:     isAdmin,
 		LastLoginAt: time.Now(),
 	}
+	ensureProxyIdentity(&user)
 	s.nextID++
 	s.users = append(s.users, user)
 	_ = s.saveLocked()
@@ -190,6 +199,13 @@ func (s *Service) EnsureDefaultLocalAdmin(email, userName string) User {
 			s.users[i].Providers = append(s.users[i].Providers, "local")
 			changed = true
 		}
+		beforeUUID := s.users[i].ProxyUUID
+		beforePassword := s.users[i].ProxyPassword
+		beforeMethod := s.users[i].ProxyMethod
+		ensureProxyIdentity(&s.users[i])
+		if s.users[i].ProxyUUID != beforeUUID || s.users[i].ProxyPassword != beforePassword || s.users[i].ProxyMethod != beforeMethod {
+			changed = true
+		}
 		if changed {
 			_ = s.saveLocked()
 		}
@@ -205,6 +221,7 @@ func (s *Service) EnsureDefaultLocalAdmin(email, userName string) User {
 		IsAdmin:     true,
 		LastLoginAt: time.Now(),
 	}
+	ensureProxyIdentity(&user)
 	s.nextID++
 	s.users = append(s.users, user)
 	_ = s.saveLocked()
@@ -301,12 +318,26 @@ func (s *Service) load() error {
 	}
 	var maxID int64
 	for _, user := range s.users {
+		ensureProxyIdentity(&user)
 		if user.ID > maxID {
 			maxID = user.ID
 		}
 	}
+	changed := false
+	for i := range s.users {
+		beforeUUID := s.users[i].ProxyUUID
+		beforePassword := s.users[i].ProxyPassword
+		beforeMethod := s.users[i].ProxyMethod
+		ensureProxyIdentity(&s.users[i])
+		if s.users[i].ProxyUUID != beforeUUID || s.users[i].ProxyPassword != beforePassword || s.users[i].ProxyMethod != beforeMethod {
+			changed = true
+		}
+	}
 	if maxID >= s.nextID {
 		s.nextID = maxID + 1
+	}
+	if changed {
+		_ = s.saveLocked()
 	}
 	return nil
 }
@@ -316,4 +347,24 @@ func (s *Service) saveLocked() error {
 		return nil
 	}
 	return s.store.Save("users", s.users)
+}
+
+func ensureProxyIdentity(user *User) {
+	if strings.TrimSpace(user.ProxyUUID) == "" {
+		user.ProxyUUID = uuid.NewString()
+	}
+	if strings.TrimSpace(user.ProxyPassword) == "" {
+		user.ProxyPassword = randomSecret(16)
+	}
+	if strings.TrimSpace(user.ProxyMethod) == "" {
+		user.ProxyMethod = "chacha20-ietf-poly1305"
+	}
+}
+
+func randomSecret(length int) string {
+	buf := make([]byte, (length/2)+1)
+	if _, err := rand.Read(buf); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(buf)[:length]
 }

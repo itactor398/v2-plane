@@ -6,183 +6,378 @@
   <title>{{ .Title }}</title>
   <style>
     :root {
-      --bg: #f3f7f9;
-      --ink: #1b2430;
-      --muted: #667382;
-      --brand: #145b7d;
-      --brand-2: #0f766e;
-      --line: rgba(27,36,48,0.10);
-      --shadow: 0 18px 40px rgba(27,36,48,0.10);
+      --bg:#eef3f8;
+      --panel:#ffffff;
+      --ink:#172033;
+      --muted:#667382;
+      --line:#dfe5ec;
+      --soft:#f7f9fc;
+      --blue:#2563eb;
+      --green:#059669;
+      --violet:#7c3aed;
+      --amber:#b45309;
+      --shadow:0 18px 40px rgba(15,23,42,.08);
+      --radius:20px;
     }
+    * { box-sizing:border-box; }
     body {
-      margin: 0;
-      font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
-      color: var(--ink);
+      margin:0;
+      font-family:"Avenir Next","Segoe UI","PingFang SC","Noto Sans SC","Helvetica Neue",sans-serif;
+      color:var(--ink);
       background:
-        radial-gradient(circle at top right, rgba(20,91,125,0.16), transparent 30%),
-        linear-gradient(180deg, #f9fbfc 0%, #eef4f6 100%);
-      min-height: 100vh;
+        radial-gradient(circle at top right, rgba(37,99,235,.12), transparent 28%),
+        linear-gradient(180deg, #f8fbff 0%, var(--bg) 100%);
     }
-    .shell {
-      max-width: 940px;
-      margin: 0 auto;
-      padding: 48px 20px;
+    .shell { max-width:1240px; margin:0 auto; padding:36px 18px 48px; }
+    .hero {
+      margin-bottom:18px;
+      padding:28px 30px;
+      border-radius:28px;
+      background:linear-gradient(135deg, #1f4ab8 0%, #0f5d9e 52%, #0a7c74 100%);
+      color:#fff;
+      box-shadow:0 24px 60px rgba(31,74,184,.22);
     }
-    .card {
-      background: rgba(255,255,255,0.88);
-      backdrop-filter: blur(16px);
-      border: 1px solid rgba(255,255,255,0.76);
-      border-radius: 22px;
-      box-shadow: var(--shadow);
-      padding: 30px;
-      margin-bottom: 16px;
+    .hero h1 { margin:0; font-size:34px; letter-spacing:-.04em; }
+    .hero p { margin:12px 0 0; color:rgba(255,255,255,.82); line-height:1.7; font-size:14px; }
+    .hero-actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:18px; }
+    .hero-actions a {
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      min-height:42px;
+      padding:0 16px;
+      border-radius:14px;
+      text-decoration:none;
+      font-size:14px;
+      font-weight:700;
     }
-    .eyebrow {
-      display: inline-block;
-      margin-bottom: 14px;
-      padding: 8px 12px;
-      border-radius: 999px;
-      background: rgba(20,91,125,0.08);
-      color: var(--brand);
-      font-size: 12px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
+    .hero-actions .primary { background:#fff; color:#12346b; }
+    .hero-actions .secondary { background:rgba(255,255,255,.12); color:#fff; border:1px solid rgba(255,255,255,.18); }
+    .stats {
+      display:grid;
+      grid-template-columns:repeat(4,minmax(0,1fr));
+      gap:14px;
+      margin-bottom:18px;
     }
-    h1 {
-      margin: 0 0 10px;
-      font-size: 38px;
-      letter-spacing: -0.03em;
+    .stat {
+      padding:18px 20px;
+      border-radius:20px;
+      background:var(--panel);
+      border:1px solid var(--line);
+      box-shadow:var(--shadow);
     }
-    p {
-      color: var(--muted);
-      line-height: 1.7;
-      margin: 0 0 12px;
+    .stat-label { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.08em; margin-bottom:10px; }
+    .stat strong { display:block; font-size:24px; letter-spacing:-.04em; }
+    .grid {
+      display:grid;
+      grid-template-columns:1.3fr .9fr;
+      gap:18px;
     }
-    .info-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 14px;
-      margin: 24px 0 28px;
+    .panel {
+      background:var(--panel);
+      border:1px solid var(--line);
+      border-radius:24px;
+      box-shadow:var(--shadow);
+      overflow:hidden;
     }
-    .info {
-      padding: 16px;
-      border-radius: 16px;
-      border: 1px solid var(--line);
-      background: rgba(255,255,255,0.76);
+    .panel-head {
+      display:flex;
+      justify-content:space-between;
+      align-items:flex-end;
+      gap:16px;
+      padding:20px 22px 16px;
+      border-bottom:1px solid var(--line);
     }
-    .info strong {
-      display: block;
-      margin-bottom: 6px;
-      font-size: 18px;
+    .panel-head h2 { margin:0; font-size:20px; letter-spacing:-.03em; }
+    .panel-head p { margin:8px 0 0; color:var(--muted); font-size:14px; }
+    .tabs {
+      display:flex;
+      flex-wrap:wrap;
+      gap:8px;
+      padding:14px 22px 0;
     }
-    .info span {
-      color: var(--muted);
-      font-size: 13px;
+    .tab {
+      min-height:34px;
+      padding:0 12px;
+      border-radius:999px;
+      border:1px solid var(--line);
+      background:#fff;
+      color:var(--muted);
+      font-size:13px;
+      font-weight:700;
+      cursor:pointer;
     }
-    .actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin-top: 20px;
+    .tab.active { color:var(--ink); background:var(--soft); }
+    .tab-body { display:none; padding:18px 22px 22px; }
+    .tab-body.active { display:block; }
+    .code-list { display:grid; gap:10px; }
+    .code-list code {
+      display:block;
+      padding:12px 14px;
+      border-radius:14px;
+      background:var(--soft);
+      color:#13518d;
+      font-size:12px;
+      word-break:break-all;
+      font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
     }
-    a.button {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 46px;
-      padding: 0 16px;
-      border-radius: 14px;
-      text-decoration: none;
-      font-weight: 700;
+    .traffic-summary {
+      display:grid;
+      grid-template-columns:repeat(3,minmax(0,1fr));
+      gap:12px;
+      padding:18px 22px 0;
     }
-    .primary {
-      color: #fff;
-      background: linear-gradient(135deg, var(--brand), var(--brand-2));
-      box-shadow: 0 16px 26px rgba(20,91,125,0.20);
+    .mini-card {
+      padding:16px;
+      border-radius:18px;
+      background:var(--soft);
+      border:1px solid var(--line);
     }
-    .secondary {
-      color: var(--ink);
-      background: #fff;
-      border: 1px solid var(--line);
+    .mini-card span { display:block; color:var(--muted); font-size:12px; margin-bottom:8px; }
+    .mini-card strong { font-size:22px; letter-spacing:-.03em; }
+    table { width:100%; border-collapse:collapse; }
+    th, td {
+      padding:12px 14px;
+      border-bottom:1px solid var(--line);
+      text-align:left;
+      vertical-align:top;
+      font-size:13px;
     }
-    .sub-list {
-      display: grid;
-      gap: 12px;
+    th {
+      color:var(--muted);
+      font-size:12px;
+      text-transform:uppercase;
+      letter-spacing:.06em;
+      background:#fbfcfe;
     }
-    .sub-item {
-      display: grid;
-      gap: 6px;
-      padding: 14px 16px;
-      border-radius: 14px;
-      border: 1px solid var(--line);
-      background: rgba(255,255,255,0.76);
+    tr:last-child td { border-bottom:0; }
+    .table-wrap { padding:0 22px 22px; }
+    .token {
+      display:inline-flex;
+      padding:6px 10px;
+      border-radius:999px;
+      background:rgba(37,99,235,.08);
+      color:#1d4ed8;
+      font-size:12px;
+      font-weight:700;
     }
-    .sub-item strong {
-      font-size: 14px;
+    .node-grid {
+      display:grid;
+      grid-template-columns:repeat(2,minmax(0,1fr));
+      gap:12px;
+      padding:18px 22px 22px;
     }
-    .sub-item code {
-      display: block;
-      color: var(--brand);
-      font-size: 12px;
-      word-break: break-all;
+    .node-card {
+      padding:16px 18px;
+      border-radius:18px;
+      border:1px solid var(--line);
+      background:#fff;
     }
-    @media (max-width: 760px) {
-      .info-grid { grid-template-columns: 1fr; }
-      h1 { font-size: 30px; }
+    .node-card h3 { margin:0 0 8px; font-size:16px; }
+    .node-meta { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+    .badge {
+      display:inline-flex;
+      padding:5px 8px;
+      border-radius:999px;
+      font-size:12px;
+      font-weight:700;
+    }
+    .badge-blue { color:var(--blue); background:rgba(37,99,235,.08); }
+    .badge-green { color:var(--green); background:rgba(5,150,105,.10); }
+    .badge-violet { color:var(--violet); background:rgba(124,58,237,.10); }
+    .badge-amber { color:var(--amber); background:rgba(180,83,9,.10); }
+    .node-card p { margin:0; color:var(--muted); font-size:13px; line-height:1.7; }
+    .event-list {
+      display:grid;
+      gap:10px;
+      padding:18px 22px 22px;
+    }
+    .event {
+      padding:14px 16px;
+      border-radius:16px;
+      border:1px solid var(--line);
+      background:var(--soft);
+    }
+    .event strong { display:block; margin-bottom:6px; font-size:13px; }
+    .event span { display:block; color:var(--muted); font-size:12px; line-height:1.6; }
+    @media (max-width: 1024px) {
+      .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .grid { grid-template-columns:1fr; }
+    }
+    @media (max-width: 720px) {
+      .hero { padding:22px 20px; }
+      .hero h1 { font-size:28px; }
+      .stats { grid-template-columns:1fr; }
+      .traffic-summary { grid-template-columns:1fr; }
+      .node-grid { grid-template-columns:1fr; }
+      .table-wrap { overflow-x:auto; }
+      table { min-width:640px; }
     }
   </style>
 </head>
 <body>
   <div class="shell">
-    <section class="card">
-      <div class="eyebrow">Authenticated Session</div>
+    <section class="hero">
       <h1>用户中心</h1>
-      <p>当前登录用户已获得本地会话和订阅地址。</p>
-      <div class="info-grid">
-        <div class="info">
-          <strong>{{ .UserName }}</strong>
-          <span>当前登录身份</span>
-        </div>
-        <div class="info">
-          <strong>{{ if .IsAdmin }}管理员{{ else }}普通用户{{ end }}</strong>
-          <span>当前会话角色</span>
-        </div>
-        <div class="info">
-          <strong>{{ .LastLoginAt }}</strong>
-          <span>本次登录时间</span>
-        </div>
-      </div>
-      <p>邮箱：{{ .Email }}</p>
-      <p>权限命中：{{ .AccessReason }}</p>
-      <div class="actions">
+      <p>在这里查看账户状态、订阅地址、可用节点和最近流量记录。</p>
+      <p>当前登录：{{ .UserName }} / {{ .Email }}</p>
+      <div class="hero-actions">
         {{ if .IsAdmin }}
-        <a class="button primary" href="/admin/dashboard">进入后台</a>
+        <a class="primary" href="/admin/dashboard">进入后台</a>
         {{ end }}
-        <a class="button secondary" href="/logout">退出</a>
+        <a class="secondary" href="/logout">退出</a>
       </div>
     </section>
-    <section class="card">
-      <h2 style="margin-top:0;">订阅地址</h2>
-      <div class="sub-list">
-        <div class="sub-item">
-          <strong>通用订阅</strong>
-          <code>{{ index .Subscription.URLs "universal" }}</code>
+
+    <section class="stats">
+      <div class="stat">
+        <div class="stat-label">账户身份</div>
+        <strong>{{ if .IsAdmin }}管理员{{ else }}普通用户{{ end }}</strong>
+      </div>
+      <div class="stat">
+        <div class="stat-label">最近登录</div>
+        <strong>{{ .LastLoginAt }}</strong>
+      </div>
+      <div class="stat">
+        <div class="stat-label">在线节点</div>
+        <strong>{{ .OnlineNodeTotal }}</strong>
+      </div>
+      <div class="stat">
+        <div class="stat-label">权限命中</div>
+        <strong>{{ .AccessReason }}</strong>
+      </div>
+    </section>
+
+    <section class="grid">
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>订阅中心</h2>
+            <p>直接复用 SSPanel-UIM 的通用订阅 / 客户端订阅信息组织方式。</p>
+          </div>
+          <span class="token">{{ .Email }}</span>
         </div>
-        <div class="sub-item">
-          <strong>Clash Meta</strong>
-          <code>{{ index .Subscription.URLs "clash" }}</code>
+        <div class="tabs">
+          <button class="tab active" type="button" data-target="tab-universal">通用订阅</button>
+          <button class="tab" type="button" data-target="tab-client">客户端订阅</button>
         </div>
-        <div class="sub-item">
-          <strong>sing-box</strong>
-          <code>{{ index .Subscription.URLs "singbox" }}</code>
+        <div id="tab-universal" class="tab-body active">
+          <div class="code-list">
+            <code>通用订阅：{{ index .Subscription.URLs "universal" }}</code>
+            <code>Clash：{{ index .Subscription.URLs "clash" }}</code>
+            <code>SingBox：{{ index .Subscription.URLs "singbox" }}</code>
+            <code>V2Ray：{{ index .Subscription.URLs "v2ray" }}</code>
+          </div>
         </div>
-        <div class="sub-item">
-          <strong>v2ray</strong>
-          <code>{{ index .Subscription.URLs "v2ray" }}</code>
+        <div id="tab-client" class="tab-body">
+          <div class="code-list">
+            {{ range .ClientProfiles }}
+            <code>{{ .Name }}（{{ .ClientType }}）：{{ index $.Subscription.URLs .ClientType }}</code>
+            {{ end }}
+          </div>
         </div>
+
+        <div class="traffic-summary">
+          <div class="mini-card">
+            <span>今日已用流量</span>
+            <strong>{{ printf "%.0f MB" .TrafficSummary.TodayMB }}</strong>
+          </div>
+          <div class="mini-card">
+            <span>累计已用流量</span>
+            <strong>{{ printf "%.0f MB" .TrafficSummary.TotalMB }}</strong>
+          </div>
+          <div class="mini-card">
+            <span>请求总数</span>
+            <strong>{{ .TrafficSummary.RequestCount }}</strong>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>节点</th>
+                <th>上传</th>
+                <th>下载</th>
+                <th>请求数</th>
+                <th>来源</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{ range .RecentTraffic }}
+              <tr>
+                <td>{{ .Time }}</td>
+                <td>{{ .NodeName }}</td>
+                <td>{{ printf "%.0f MB" .UploadMB }}</td>
+                <td>{{ printf "%.0f MB" .DownloadMB }}</td>
+                <td>{{ .RequestCount }}</td>
+                <td>{{ .Location }}</td>
+              </tr>
+              {{ end }}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div style="display:grid; gap:18px;">
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>可用节点</h2>
+              <p>借鉴 SSPanel-UIM 用户侧节点卡片布局。</p>
+            </div>
+          </div>
+          <div class="node-grid">
+            {{ range .AvailableNodes }}
+            <article class="node-card">
+              <h3>{{ .Name }}</h3>
+              <div class="node-meta">
+                {{ if .Online }}<span class="badge badge-green">在线</span>{{ else }}<span class="badge badge-amber">离线</span>{{ end }}
+                <span class="badge badge-blue">{{ .Region }}</span>
+                <span class="badge badge-violet">{{ .Protocol }}</span>
+                <span class="badge badge-blue">{{ .TrafficRate }} 倍</span>
+              </div>
+              <p>{{ .Description }}</p>
+              <p style="margin-top:10px;">带宽：{{ .BandwidthUsed }} / {{ .BandwidthLimit }}</p>
+              <p>在线用户：{{ .OnlineUsers }}</p>
+            </article>
+            {{ end }}
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>最近操作</h2>
+              <p>显示最近与当前账户相关的审计事件。</p>
+            </div>
+          </div>
+          <div class="event-list">
+            {{ range .RecentEvents }}
+            <article class="event">
+              <strong>{{ .EventType }} / {{ .Result }}</strong>
+              <span>{{ .Time }}</span>
+              <span>{{ .Message }}</span>
+            </article>
+            {{ end }}
+          </div>
+        </section>
       </div>
     </section>
   </div>
+
+  <script>
+    const tabs = document.querySelectorAll('.tab');
+    const panels = document.querySelectorAll('.tab-body');
+    tabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        tabs.forEach((node) => node.classList.remove('active'));
+        panels.forEach((node) => node.classList.remove('active'));
+        tab.classList.add('active');
+        document.getElementById(tab.dataset.target).classList.add('active');
+      });
+    });
+  </script>
 </body>
 </html>

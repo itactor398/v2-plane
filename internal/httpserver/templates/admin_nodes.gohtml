@@ -5,46 +5,559 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ .Title }}</title>
   <style>
-    :root { --bg:#f5f6f8; --panel:#ffffff; --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb; --soft:#f3f4f6; --shadow:0 14px 34px rgba(15,23,42,0.06); }
+    :root {
+      --bg:#f5f6f8;
+      --panel:#ffffff;
+      --ink:#1f2937;
+      --muted:#6b7280;
+      --line:#e5e7eb;
+      --soft:#f3f4f6;
+      --shadow:0 14px 34px rgba(15,23,42,0.06);
+      --ok:#047857;
+      --danger:#b42318;
+      --warn:#b54708;
+      --blue:#1d4ed8;
+    }
     * { box-sizing:border-box; }
     body { margin:0; font-family:"Avenir Next","Segoe UI","PingFang SC","Noto Sans SC","Helvetica Neue",sans-serif; color:var(--ink); background:var(--bg); }
     .sidebar { position:fixed; top:0; left:0; bottom:0; width:240px; padding:28px 18px; background:#fff; border-right:1px solid var(--line); }
     .brand { margin-bottom:26px; padding:0 10px; font-size:14px; color:var(--muted); font-weight:600; text-transform:uppercase; }
     .nav { display:grid; gap:6px; }
+    .nav-collapsible { display:grid; gap:6px; }
+    .nav-collapsible summary { list-style:none; }
+    .nav-collapsible summary::-webkit-details-marker { display:none; }
+    .nav-group {
+      display:flex; align-items:center; justify-content:space-between;
+      min-height:44px; padding:0 12px; color:var(--muted); font-size:14px; font-weight:600;
+      border-radius:12px; cursor:pointer; user-select:none;
+    }
+    .nav-group:hover { background:var(--soft); color:var(--ink); }
+    .nav-group::after { content:"▸"; font-size:11px; transition:transform .16s ease; }
+    .nav-collapsible[open] .nav-group::after { transform:rotate(90deg); }
+    .nav-submenu { display:grid; gap:6px; }
+    .nav a.subnav { margin-left:10px; padding-left:18px; min-height:40px; font-size:13px; }
     .nav a { display:flex; align-items:center; min-height:44px; padding:0 12px; border-radius:12px; text-decoration:none; color:var(--muted); font-size:14px; font-weight:600; }
     .nav a.active { background:var(--soft); color:var(--ink); }
     .content { margin-left:240px; min-height:100vh; padding:28px; }
     .topbar { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-bottom:20px; }
-    .topbar h1 { margin:0; font-size:28px; }
+    .topbar h1 { margin:0; font-size:28px; letter-spacing:-.03em; }
     .topbar p { margin:6px 0 0; color:var(--muted); font-size:14px; }
     .topbar-actions { display:flex; gap:10px; }
     .topbar-actions a { display:inline-flex; align-items:center; justify-content:center; min-height:40px; padding:0 14px; border-radius:12px; border:1px solid var(--line); background:#fff; color:var(--ink); text-decoration:none; font-size:14px; font-weight:600; }
-    .card { background:var(--panel); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow); padding:20px; color:var(--muted); }
+    .flash { margin-bottom:16px; padding:12px 14px; border-radius:14px; font-size:14px; line-height:1.6; }
+    .flash-notice { color:var(--ok); background:rgba(4,120,87,.08); border:1px solid rgba(4,120,87,.18); }
+    .flash-error { color:var(--danger); background:rgba(180,35,24,.08); border:1px solid rgba(180,35,24,.18); }
+    .stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin-bottom:16px; }
+    .stat { padding:18px 20px; border-radius:20px; background:#fff; border:1px solid var(--line); box-shadow:var(--shadow); }
+    .stat span { display:block; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; margin-bottom:8px; }
+    .stat strong { font-size:26px; letter-spacing:-.04em; }
+    .card { background:var(--panel); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow); overflow:hidden; }
+    .card-head { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:18px 20px; border-bottom:1px solid var(--line); }
+    .card-head h2 { margin:0; font-size:18px; }
+    .card-head a, .actions button, .dialog-actions button {
+      display:inline-flex; align-items:center; justify-content:center; min-height:36px; padding:0 12px;
+      border-radius:10px; border:1px solid var(--line); background:#fff; color:var(--ink); font-size:13px; font-weight:700; text-decoration:none; cursor:pointer;
+    }
+    .card-head a.primary, .dialog-actions .primary { background:#111827; border-color:#111827; color:#fff; }
+    table { width:100%; border-collapse:collapse; }
+    th, td { padding:14px 16px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; font-size:14px; }
+    th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; background:#fbfcfd; }
+    tr:last-child td { border-bottom:0; }
+    .badge { display:inline-flex; padding:5px 8px; border-radius:999px; font-size:12px; font-weight:700; }
+    .badge-ok { color:var(--ok); background:rgba(4,120,87,.1); }
+    .badge-off { color:var(--danger); background:rgba(180,35,24,.1); }
+    .badge-soft { color:var(--blue); background:rgba(29,78,216,.08); }
+    .tag-list { display:flex; flex-wrap:wrap; gap:6px; }
+    .tag { display:inline-flex; padding:5px 8px; border-radius:10px; background:rgba(17,24,39,.06); color:var(--muted); font-size:12px; font-weight:700; }
+    .actions { display:flex; flex-wrap:wrap; gap:8px; }
+    .actions form { margin:0; }
+    .actions .delete { color:var(--danger); border-color:rgba(180,35,24,.25); background:rgba(180,35,24,.06); }
+    .modal {
+      position:fixed; inset:0; display:none; align-items:center; justify-content:center;
+      background:rgba(15,23,42,.28); padding:24px; z-index:30;
+    }
+    .modal.open { display:flex; }
+    .dialog {
+      width:min(920px,100%);
+      max-height:min(92vh, 980px);
+      overflow:auto;
+      background:#fff;
+      border:1px solid var(--line);
+      border-radius:24px;
+      box-shadow:0 24px 70px rgba(15,23,42,.16);
+    }
+    .dialog-head {
+      display:flex; justify-content:space-between; align-items:center; gap:16px;
+      padding:18px 20px; border-bottom:1px solid var(--line);
+      position:sticky; top:0; background:#fff; z-index:2;
+    }
+    .dialog-head h3 { margin:0; font-size:18px; }
+    .dialog-body { padding:20px; }
+    .form { display:grid; gap:16px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .field { display:grid; gap:6px; }
+    .field label { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; font-weight:600; }
+    .field input, .field select, .field textarea {
+      min-height:42px; padding:0 12px; border:1px solid var(--line); border-radius:12px; background:#fff; color:var(--ink); font-size:14px;
+    }
+    .field textarea { min-height:100px; padding:12px; resize:vertical; }
+    .dialog-actions { display:flex; justify-content:flex-end; gap:10px; padding:0 20px 20px; }
+    @media (max-width: 1080px) {
+      .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    }
+    @media (max-width: 760px) {
+      .sidebar { position:static; width:auto; border-right:0; border-bottom:1px solid var(--line); }
+      .content { margin-left:0; padding:18px; }
+      .topbar { flex-direction:column; align-items:flex-start; }
+      .stats { grid-template-columns:1fr; }
+      .card { overflow-x:auto; }
+      table { min-width:920px; }
+      .form { grid-template-columns:1fr; }
+    }
   </style>
 </head>
 <body>
   <aside class="sidebar">
-    <div class="brand">Auth Bridge</div>
+    <div class="brand">v2-plan</div>
     <nav class="nav">
       <a class="{{ if eq .SidebarSection "dashboard" }}active{{ end }}" href="/admin/dashboard">仪表板</a>
       <a class="{{ if eq .SidebarSection "users" }}active{{ end }}" href="/admin/users">用户列表</a>
       <a class="{{ if eq .SidebarSection "permissions" }}active{{ end }}" href="/admin/permissions">权限控制</a>
-      <a class="{{ if eq .SidebarSection "nodes" }}active{{ end }}" href="/admin/nodes">节点</a>
-      <a class="{{ if eq .SidebarSection "subscriptions" }}active{{ end }}" href="/admin/subscriptions">订阅</a>
-      <a class="{{ if eq .SidebarSection "audit" }}active{{ end }}" href="/admin/audit">审计</a>
+      <details class="nav-collapsible" {{ if or (eq .SidebarSection "nodes") (eq .SidebarSection "subscriptions") (eq .SidebarSection "audit") }}open{{ end }}>
+        <summary class="nav-group">v2-plan</summary>
+        <div class="nav-submenu">
+          <a class="subnav {{ if eq .SidebarSection "nodes" }}active{{ end }}" href="/admin/nodes">节点</a>
+          <a class="subnav {{ if eq .SidebarSection "subscriptions" }}active{{ end }}" href="/admin/subscriptions">订阅</a>
+          <a class="subnav {{ if eq .SidebarSection "audit" }}active{{ end }}" href="/admin/audit">审计</a>
+        </div>
+      </details>
       <a class="{{ if eq .SidebarSection "settings" }}active{{ end }}" href="/admin/settings">管理员设置</a>
       <a class="{{ if eq .SidebarSection "logs" }}active{{ end }}" href="/admin/logs">日志</a>
     </nav>
   </aside>
+
   <main class="content">
     <div class="topbar">
       <div>
-        <h1>节点</h1>
+        <h1>节点列表</h1>
         <p>{{ .CurrentAdmin }}</p>
       </div>
-      <div class="topbar-actions"><a href="/logout">退出</a></div>
+      <div class="topbar-actions">
+        <a href="/logout">退出</a>
+      </div>
     </div>
-    <section class="card">节点管理页面骨架已创建，后续将按开源项目成熟结构复刻节点列表、状态、配置与分组交互。</section>
+
+    {{ if .Notice }}<div class="flash flash-notice">{{ .Notice }}</div>{{ end }}
+    {{ if .Error }}<div class="flash flash-error">{{ .Error }}</div>{{ end }}
+
+    <section class="stats">
+      <div class="stat"><span>节点总数</span><strong>{{ .TotalNodes }}</strong></div>
+      <div class="stat"><span>在线节点</span><strong>{{ .OnlineNodes }}</strong></div>
+      <div class="stat"><span>已启用节点</span><strong>{{ .EnabledNodes }}</strong></div>
+      <div class="stat"><span>当前在线用户</span><strong>{{ .OnlineUsers }}</strong></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>节点管理</h2>
+        <a class="primary" href="#" id="open-create-node">新增节点</a>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>名称</th>
+            <th>地址</th>
+            <th>协议</th>
+            <th>安全</th>
+            <th>状态</th>
+            <th>传输</th>
+            <th>倍率</th>
+            <th>标签</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{ range .Nodes }}
+          <tr>
+            <td>{{ .Name }}</td>
+            <td>{{ .Host }}:{{ .Port }}</td>
+            <td>{{ .Protocol }}</td>
+            <td>{{ .Security }}</td>
+            <td>{{ if .Online }}<span class="badge badge-ok">在线</span>{{ else }}<span class="badge badge-off">离线</span>{{ end }}</td>
+            <td>{{ .Transport }}</td>
+            <td><span class="badge badge-soft">{{ .TrafficRate }} 倍</span></td>
+            <td><div class="tag-list">{{ range .Tags }}<span class="tag">{{ . }}</span>{{ end }}</div></td>
+            <td>
+              <div class="actions">
+                <button
+                  type="button"
+                  class="edit-node"
+                  data-id="{{ .ID }}"
+                  data-name="{{ .Name }}"
+                  data-group="{{ .Group }}"
+                  data-region="{{ .Region }}"
+                  data-protocol="{{ .Protocol }}"
+                  data-class-label="{{ .ClassLabel }}"
+                  data-traffic-rate="{{ .TrafficRate }}"
+                  data-host="{{ .Host }}"
+                  data-port="{{ .Port }}"
+                  data-security="{{ .Security }}"
+                  data-transport="{{ .Transport }}"
+                  data-sni="{{ .SNI }}"
+                  data-path="{{ .Path }}"
+                  data-host-header="{{ .HostHeader }}"
+                  data-public-key="{{ .PublicKey }}"
+                  data-short-id="{{ .ShortID }}"
+                  data-uuid="{{ .UUID }}"
+                  data-password="{{ .Password }}"
+                  data-cipher="{{ .Cipher }}"
+                  data-allow-insecure="{{ if .AllowInsecure }}true{{ else }}false{{ end }}"
+                  data-bandwidth-limit="{{ .BandwidthLimit }}"
+                  data-tags="{{ join .Tags "," }}"
+                  data-description="{{ .Description }}"
+                  data-enabled="{{ if .Enabled }}true{{ else }}false{{ end }}"
+                >编辑</button>
+                <form method="post" action="/admin/nodes/delete" onsubmit="return confirm('确认删除该节点？');">
+                  <input type="hidden" name="node_id" value="{{ .ID }}">
+                  <button class="delete" type="submit">删除</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {{ end }}
+        </tbody>
+      </table>
+    </section>
   </main>
+
+  <div id="create-node-modal" class="modal">
+    <div class="dialog">
+      <div class="dialog-head">
+        <h3>新增节点</h3>
+        <button type="button" class="close-modal">关闭</button>
+      </div>
+      <form method="post" action="/admin/nodes/create">
+        <div class="dialog-body">
+          <div class="form">
+            <div class="field">
+              <label>节点名称</label>
+              <input type="text" name="name">
+            </div>
+            <div class="field">
+              <label>节点分组</label>
+              <input type="text" name="group">
+            </div>
+            <div class="field">
+              <label>协议</label>
+              <select name="protocol">
+                <option value="vless">vless</option>
+                <option value="vmess">vmess</option>
+                <option value="trojan">trojan</option>
+                <option value="shadowsocks">shadowsocks</option>
+                <option value="hysteria2">hysteria2</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>等级</label>
+              <input type="text" name="class_label">
+            </div>
+            <div class="field">
+              <label>区域</label>
+              <input type="text" name="region">
+            </div>
+            <div class="field">
+              <label>倍率</label>
+              <input type="text" name="traffic_rate" value="1.0">
+            </div>
+            <div class="field">
+              <label>服务器地址</label>
+              <input type="text" name="host">
+            </div>
+            <div class="field">
+              <label>端口</label>
+              <input type="text" name="port">
+            </div>
+            <div class="field">
+              <label>安全层</label>
+              <select name="security">
+                <option value="none">none</option>
+                <option value="tls">tls</option>
+                <option value="reality">reality</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>传输层</label>
+              <select name="transport">
+                <option value="tcp">tcp</option>
+                <option value="ws">ws</option>
+                <option value="grpc">grpc</option>
+                <option value="quic">quic</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>SNI / ServerName</label>
+              <input type="text" name="sni">
+            </div>
+            <div class="field">
+              <label>Path / Service Name</label>
+              <input type="text" name="path">
+            </div>
+            <div class="field">
+              <label>Host Header</label>
+              <input type="text" name="host_header">
+            </div>
+            <div class="field">
+              <label>UUID</label>
+              <input type="text" name="uuid">
+            </div>
+            <div class="field">
+              <label>Password</label>
+              <input type="text" name="password">
+            </div>
+            <div class="field">
+              <label>Cipher</label>
+              <input type="text" name="cipher">
+            </div>
+            <div class="field">
+              <label>Reality Public Key</label>
+              <input type="text" name="public_key">
+            </div>
+            <div class="field">
+              <label>Reality Short ID</label>
+              <input type="text" name="short_id">
+            </div>
+            <div class="field">
+              <label>带宽上限</label>
+              <input type="text" name="bandwidth_limit" value="5 TB">
+            </div>
+            <div class="field">
+              <label>状态</label>
+              <select name="enabled">
+                <option value="true">启用</option>
+                <option value="false">停用</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>证书校验</label>
+              <select name="allow_insecure">
+                <option value="false">严格校验</option>
+                <option value="true">跳过校验</option>
+              </select>
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>标签</label>
+              <input type="text" name="tags" placeholder="用逗号分隔，例如 IEPL,IPv6,低延迟">
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>说明</label>
+              <textarea name="description"></textarea>
+            </div>
+          </div>
+        </div>
+        <div class="dialog-actions">
+          <button type="button" class="close-modal">取消</button>
+          <button class="primary" type="submit">保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="edit-node-modal" class="modal">
+    <div class="dialog">
+      <div class="dialog-head">
+        <h3>编辑节点</h3>
+        <button type="button" class="close-modal">关闭</button>
+      </div>
+      <form method="post" action="/admin/nodes/update">
+        <input type="hidden" name="node_id" id="edit-node-id">
+        <div class="dialog-body">
+          <div class="form">
+            <div class="field">
+              <label>节点名称</label>
+              <input type="text" name="name" id="edit-node-name">
+            </div>
+            <div class="field">
+              <label>节点分组</label>
+              <input type="text" name="group" id="edit-node-group">
+            </div>
+            <div class="field">
+              <label>协议</label>
+              <select name="protocol" id="edit-node-protocol">
+                <option value="vless">vless</option>
+                <option value="vmess">vmess</option>
+                <option value="trojan">trojan</option>
+                <option value="shadowsocks">shadowsocks</option>
+                <option value="hysteria2">hysteria2</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>等级</label>
+              <input type="text" name="class_label" id="edit-node-class-label">
+            </div>
+            <div class="field">
+              <label>区域</label>
+              <input type="text" name="region" id="edit-node-region">
+            </div>
+            <div class="field">
+              <label>倍率</label>
+              <input type="text" name="traffic_rate" id="edit-node-traffic-rate">
+            </div>
+            <div class="field">
+              <label>服务器地址</label>
+              <input type="text" name="host" id="edit-node-host">
+            </div>
+            <div class="field">
+              <label>端口</label>
+              <input type="text" name="port" id="edit-node-port">
+            </div>
+            <div class="field">
+              <label>安全层</label>
+              <select name="security" id="edit-node-security">
+                <option value="none">none</option>
+                <option value="tls">tls</option>
+                <option value="reality">reality</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>传输层</label>
+              <select name="transport" id="edit-node-transport">
+                <option value="tcp">tcp</option>
+                <option value="ws">ws</option>
+                <option value="grpc">grpc</option>
+                <option value="quic">quic</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>SNI / ServerName</label>
+              <input type="text" name="sni" id="edit-node-sni">
+            </div>
+            <div class="field">
+              <label>Path / Service Name</label>
+              <input type="text" name="path" id="edit-node-path">
+            </div>
+            <div class="field">
+              <label>Host Header</label>
+              <input type="text" name="host_header" id="edit-node-host-header">
+            </div>
+            <div class="field">
+              <label>UUID</label>
+              <input type="text" name="uuid" id="edit-node-uuid">
+            </div>
+            <div class="field">
+              <label>Password</label>
+              <input type="text" name="password" id="edit-node-password">
+            </div>
+            <div class="field">
+              <label>Cipher</label>
+              <input type="text" name="cipher" id="edit-node-cipher">
+            </div>
+            <div class="field">
+              <label>Reality Public Key</label>
+              <input type="text" name="public_key" id="edit-node-public-key">
+            </div>
+            <div class="field">
+              <label>Reality Short ID</label>
+              <input type="text" name="short_id" id="edit-node-short-id">
+            </div>
+            <div class="field">
+              <label>带宽上限</label>
+              <input type="text" name="bandwidth_limit" id="edit-node-bandwidth-limit">
+            </div>
+            <div class="field">
+              <label>状态</label>
+              <select name="enabled" id="edit-node-enabled">
+                <option value="true">启用</option>
+                <option value="false">停用</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>证书校验</label>
+              <select name="allow_insecure" id="edit-node-allow-insecure">
+                <option value="false">严格校验</option>
+                <option value="true">跳过校验</option>
+              </select>
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>标签</label>
+              <input type="text" name="tags" id="edit-node-tags">
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>说明</label>
+              <textarea name="description" id="edit-node-description"></textarea>
+            </div>
+          </div>
+        </div>
+        <div class="dialog-actions">
+          <button type="button" class="close-modal">取消</button>
+          <button class="primary" type="submit">保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const createModal = document.getElementById('create-node-modal');
+    const editModal = document.getElementById('edit-node-modal');
+    const openCreate = document.getElementById('open-create-node');
+    const editButtons = document.querySelectorAll('.edit-node');
+    const closeButtons = document.querySelectorAll('.close-modal');
+
+    function openModal(modal) {
+      modal.classList.add('open');
+    }
+
+    function closeModal(modal) {
+      modal.classList.remove('open');
+    }
+
+    openCreate.addEventListener('click', (event) => {
+      event.preventDefault();
+      openModal(createModal);
+    });
+
+    editButtons.forEach((button) => {
+      button.addEventListener('click', () => {
+        document.getElementById('edit-node-id').value = button.dataset.id;
+        document.getElementById('edit-node-name').value = button.dataset.name;
+        document.getElementById('edit-node-group').value = button.dataset.group;
+        document.getElementById('edit-node-region').value = button.dataset.region;
+        document.getElementById('edit-node-protocol').value = button.dataset.protocol;
+        document.getElementById('edit-node-class-label').value = button.dataset.classLabel;
+        document.getElementById('edit-node-traffic-rate').value = button.dataset.trafficRate;
+        document.getElementById('edit-node-host').value = button.dataset.host;
+        document.getElementById('edit-node-port').value = button.dataset.port;
+        document.getElementById('edit-node-security').value = button.dataset.security;
+        document.getElementById('edit-node-transport').value = button.dataset.transport;
+        document.getElementById('edit-node-sni').value = button.dataset.sni;
+        document.getElementById('edit-node-path').value = button.dataset.path;
+        document.getElementById('edit-node-host-header').value = button.dataset.hostHeader;
+        document.getElementById('edit-node-public-key').value = button.dataset.publicKey;
+        document.getElementById('edit-node-short-id').value = button.dataset.shortId;
+        document.getElementById('edit-node-uuid').value = button.dataset.uuid;
+        document.getElementById('edit-node-password').value = button.dataset.password;
+        document.getElementById('edit-node-cipher').value = button.dataset.cipher;
+        document.getElementById('edit-node-allow-insecure').value = button.dataset.allowInsecure;
+        document.getElementById('edit-node-bandwidth-limit').value = button.dataset.bandwidthLimit;
+        document.getElementById('edit-node-tags').value = button.dataset.tags;
+        document.getElementById('edit-node-description').value = button.dataset.description;
+        document.getElementById('edit-node-enabled').value = button.dataset.enabled;
+        openModal(editModal);
+      });
+    });
+
+    closeButtons.forEach((button) => {
+      button.addEventListener('click', () => {
+        const modal = button.closest('.modal');
+        if (modal) closeModal(modal);
+      });
+    });
+
+    document.querySelectorAll('.modal').forEach((modal) => {
+      modal.addEventListener('click', (event) => {
+        if (event.target === modal) {
+          closeModal(modal);
+        }
+      });
+    });
+  </script>
 </body>
 </html>
