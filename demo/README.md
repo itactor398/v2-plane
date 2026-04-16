@@ -46,6 +46,18 @@ bash demo/verify-auth.sh
 - SSO 演示：
   - 使用现有 `/login/sso/enterprise`
 
+节点联动验证：
+
+- 控制面默认监听：`127.0.0.1:9090`
+- `node-agent` 会根据 `AgentToken` 拉取自己的节点配置
+- demo 中客户端订阅拿到的是控制面节点管理里的实时配置
+
+客户端建议：
+
+- 建议使用现代客户端验证订阅
+- 当 demo 节点启用了新的配置方式时，老版本 `Clash for Windows 0.20.x` 不在支持范围
+- 新配置方式主要指 `reality-opts`、`client-fingerprint` 等 `mihomo` 新字段
+
 ## 说明
 
 - 本地 demo 数据保存在 `./demo/data`
