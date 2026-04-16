@@ -31,7 +31,7 @@ type App struct {
 }
 
 func New() *App {
-	cfgPath := filepath.Join(".", "config", "control-plane.yaml")
+	cfgPath := configPath()
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		return &App{startupErr: err}
@@ -217,4 +217,11 @@ func postgresDSN(cfg config.DatabaseConfig) string {
 		cfg.Password,
 		cfg.SSLMode,
 	)
+}
+
+func configPath() string {
+	if path := strings.TrimSpace(os.Getenv("V2_PLANE_CONFIG")); path != "" {
+		return path
+	}
+	return filepath.Join(".", "config", "control-plane.yaml")
 }

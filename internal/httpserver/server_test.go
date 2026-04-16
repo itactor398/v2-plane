@@ -1,9 +1,12 @@
 package httpserver
 
 import (
+	"context"
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,53 +17,168 @@ import (
 	"v2-plane/internal/modules/subscriptions"
 	"v2-plane/internal/modules/users"
 	"v2-plane/internal/storage"
+
+	_ "modernc.org/sqlite"
 )
 
-func TestLoginAndSettingsPagesRender(t *testing.T) {
-	store := storage.NewMemoryStore()
-	cfgManager := config.NewManager("/tmp/control-plane.yaml", config.Default())
-	userService := users.NewService(store)
-	permissionService := permissions.NewService(store)
-	authService := auth.NewService(userService, permissionService)
-	subscriptionService := subscriptions.NewService(store)
-	auditService := audit.NewService(store)
-	handler := New(cfgManager, authService, userService, permissionService, subscriptionService, auditService)
+func TestAuthAndPermissionSmokeFlow(t *testing.T) {
+	handler := newSQLiteBackedHandler(t)
 
-	loginReq := httptest.NewRequest(http.MethodGet, "/login", nil)
-	loginRec := httptest.NewRecorder()
-	handler.ServeHTTP(loginRec, loginReq)
-	if loginRec.Code != http.StatusOK {
-		t.Fatalf("expected login page 200, got %d", loginRec.Code)
+	loginPage := performRequest(t, handler, http.MethodGet, "/login", "", nil)
+	if loginPage.Code != http.StatusOK {
+		t.Fatalf("expected login page 200, got %d", loginPage.Code)
 	}
-	if !strings.Contains(loginRec.Body.String(), "账号密码登录") {
-		t.Fatalf("unexpected login page body: %s", loginRec.Body.String())
-	}
+	assertBodyContains(t, loginPage, "账号密码登录")
+	assertBodyContains(t, loginPage, "SSO 登录")
 
-	form := url.Values{
+	anonAdmin := performRequest(t, handler, http.MethodGet, "/admin/dashboard", "", nil)
+	assertRedirect(t, anonAdmin, "/login")
+
+	adminLogin := performRequest(t, handler, http.MethodPost, "/login/ldap", url.Values{
 		"username": {"admin"},
 		"password": {"admin"},
-	}
-	authReq := httptest.NewRequest(http.MethodPost, "/login/ldap", strings.NewReader(form.Encode()))
-	authReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	authRec := httptest.NewRecorder()
-	handler.ServeHTTP(authRec, authReq)
-	if authRec.Code != http.StatusFound {
-		t.Fatalf("expected login redirect, got %d", authRec.Code)
-	}
-	cookies := authRec.Result().Cookies()
-	if len(cookies) == 0 {
-		t.Fatal("expected session cookie after login")
-	}
+	}.Encode(), nil)
+	assertRedirect(t, adminLogin, "/admin/dashboard")
+	adminCookie := firstCookie(t, adminLogin)
 
-	settingsReq := httptest.NewRequest(http.MethodGet, "/admin/settings", nil)
-	settingsReq.AddCookie(cookies[0])
-	settingsRec := httptest.NewRecorder()
-	handler.ServeHTTP(settingsRec, settingsReq)
-	if settingsRec.Code != http.StatusOK {
-		t.Fatalf("expected settings page 200, got %d", settingsRec.Code)
+	adminWrongPassword := performRequest(t, handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"wrong"},
+	}.Encode(), nil)
+	assertRedirectPrefix(t, adminWrongPassword, "/login")
+
+	aliceLogin := performRequest(t, handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"alice"},
+		"password": {"anything"},
+	}.Encode(), nil)
+	assertRedirect(t, aliceLogin, "/user")
+	aliceCookie := firstCookie(t, aliceLogin)
+
+	aliceAdmin := performRequest(t, handler, http.MethodGet, "/admin/dashboard", "", []*http.Cookie{aliceCookie})
+	assertRedirect(t, aliceAdmin, "/user")
+
+	contractorLogin := performRequest(t, handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"contractor"},
+		"password": {"anything"},
+	}.Encode(), nil)
+	assertRedirectPrefix(t, contractorLogin, "/login")
+
+	ssoLogin := performRequest(t, handler, http.MethodGet, "/callback/enterprise?email=alice@company.com", "", nil)
+	assertRedirect(t, ssoLogin, "/user")
+
+	createRule := performRequest(t, handler, http.MethodPost, "/admin/permissions/create", url.Values{
+		"name":        {"Smoke Deny Alice"},
+		"match_type":  {"用户"},
+		"match_value": {"alice@company.com"},
+		"policy":      {"拒绝登录"},
+		"enabled":     {"true"},
+		"selected_dn": {"OU=IT,OU=Employees,DC=company,DC=com"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, createRule, "/admin/permissions")
+
+	aliceDenied := performRequest(t, handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"alice"},
+		"password": {"anything"},
+	}.Encode(), nil)
+	assertRedirectPrefix(t, aliceDenied, "/login")
+
+	deleteRule := performRequest(t, handler, http.MethodPost, "/admin/permissions/delete", url.Values{
+		"rule_id":     {"6"},
+		"selected_dn": {"OU=IT,OU=Employees,DC=company,DC=com"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, deleteRule, "/admin/permissions")
+
+	aliceRecovered := performRequest(t, handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"alice"},
+		"password": {"anything"},
+	}.Encode(), nil)
+	assertRedirect(t, aliceRecovered, "/user")
+
+	settingsPage := performRequest(t, handler, http.MethodGet, "/admin/settings", "", []*http.Cookie{adminCookie})
+	if settingsPage.Code != http.StatusOK {
+		t.Fatalf("expected settings page 200, got %d", settingsPage.Code)
 	}
-	body := settingsRec.Body.String()
-	if !strings.Contains(body, "PostgreSQL 设置") || !strings.Contains(body, "LDAP 设置") || !strings.Contains(body, "SSO 设置") {
-		t.Fatalf("unexpected settings page body: %s", body)
+	assertBodyContains(t, settingsPage, "LDAP 设置")
+	assertBodyContains(t, settingsPage, "SSO 设置")
+	assertBodyContains(t, settingsPage, "PostgreSQL 设置")
+	assertBodyContains(t, settingsPage, "SQLite 文件")
+}
+
+func newSQLiteBackedHandler(t *testing.T) http.Handler {
+	t.Helper()
+
+	dbPath := filepath.Join(t.TempDir(), "control-plane.db")
+	cfg := config.Default()
+	cfg.Database.Enabled = true
+	cfg.Database.Driver = "sqlite"
+	cfg.Database.SQLitePath = dbPath
+	cfgManager := config.NewManager(filepath.Join(t.TempDir(), "control-plane.yaml"), cfg)
+
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite db: %v", err)
+	}
+	sqliteStore, err := storage.NewSQLiteStore(context.Background(), db)
+	if err != nil {
+		t.Fatalf("open sqlite store: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	userService := users.NewService(sqliteStore)
+	permissionService := permissions.NewService(sqliteStore)
+	authService := auth.NewService(userService, permissionService)
+	subscriptionService := subscriptions.NewService(sqliteStore)
+	auditService := audit.NewService(sqliteStore)
+
+	return New(cfgManager, authService, userService, permissionService, subscriptionService, auditService)
+}
+
+func performRequest(t *testing.T, handler http.Handler, method, target, body string, cookies []*http.Cookie) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, target, strings.NewReader(body))
+	if method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func firstCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
+	t.Helper()
+	cookies := rec.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("expected response cookie")
+	}
+	return cookies[0]
+}
+
+func assertRedirect(t *testing.T, rec *httptest.ResponseRecorder, expected string) {
+	t.Helper()
+	if rec.Code != http.StatusFound {
+		t.Fatalf("expected redirect %s, got status %d", expected, rec.Code)
+	}
+	if location := rec.Header().Get("Location"); location != expected {
+		t.Fatalf("expected redirect to %s, got %s", expected, location)
+	}
+}
+
+func assertRedirectPrefix(t *testing.T, rec *httptest.ResponseRecorder, expectedPrefix string) {
+	t.Helper()
+	if rec.Code != http.StatusFound {
+		t.Fatalf("expected redirect prefix %s, got status %d", expectedPrefix, rec.Code)
+	}
+	if location := rec.Header().Get("Location"); !strings.HasPrefix(location, expectedPrefix) {
+		t.Fatalf("expected redirect prefix %s, got %s", expectedPrefix, location)
+	}
+}
+
+func assertBodyContains(t *testing.T, rec *httptest.ResponseRecorder, needle string) {
+	t.Helper()
+	if !strings.Contains(rec.Body.String(), needle) {
+		t.Fatalf("expected body to contain %q, got %s", needle, rec.Body.String())
 	}
 }

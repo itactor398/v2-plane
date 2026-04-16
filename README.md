@@ -1,82 +1,86 @@
-# Enterprise Control Plane
+# 企业控制平面
 
-`v2-plane` is the new self-owned Go control plane.
+`v2-plane` 是新的自研 Go 控制平面项目。
 
-Its long-term goal is:
+长期目标：
 
-- own enterprise authentication and identity
-- own local user lifecycle and permission control
-- own subscription generation and policy delivery
-- own auditing and node control
-- continue to reuse open-source node runtimes such as `Xray`, `sing-box`, and `hysteria`
+- 自主管理企业认证与身份体系
+- 自主管理本地用户生命周期与权限控制
+- 自主管理订阅生成与策略下发
+- 自主管理审计与节点控制
+- 继续复用 `Xray`、`sing-box`、`hysteria` 等开源节点运行时
 
-It is **not** intended to reimplement proxy runtimes themselves.
+本项目**不会**重新实现代理运行时本身。
 
-## Relation To Existing Projects
+## 与现有项目的关系
 
-This workspace currently keeps two projects:
+当前工作区保留两个项目：
 
 - `/opt/v2/sspanel-auth-bridge`
-  - existing bridge / prototype project
-  - kept as-is for reference and UI source
+  - 现有桥接 / 原型项目
+  - 保留作为参考实现和 UI 来源
 - `/opt/v2/v2-plane`
-  - new formal project
-  - current main line for future development
+  - 新的正式项目
+  - 当前未来开发主线
 
-## Current Implemented State
+## 当前已实现内容
 
-This project is no longer an empty scaffold.
+项目已经不是空骨架。
 
-Current demo-capable modules:
+当前可演示模块：
 
 - `auth`
-  - LDAP login demo
-  - OIDC / SSO login demo
-  - local session issuing
+  - 账号密码登录
+  - OIDC / SSO 登录演示
+  - 本地会话签发
+  - 内置本地管理员 `admin / admin`
 - `users`
-  - local user list
-  - archive / restore / hard delete
-  - JSON persistence
+  - 本地用户列表
+  - 归档 / 恢复 / 硬删除
 - `permissions`
-  - LDAP tree demo
-  - permission rules
-  - match types:
+  - LDAP 目录树演示
+  - 权限规则管理
+  - 匹配类型：
     - OU
-    - group
-    - user
-  - policies:
-    - admin
-    - allow
-    - deny
-  - JSON persistence
+    - 用户组
+    - 用户
+  - 策略：
+    - 管理员
+    - 允许登录
+    - 拒绝登录
 - `subscriptions`
-  - user subscription token
-  - multi-client subscription address generation
-  - client profile templates
-  - JSON persistence
+  - 用户订阅令牌
+  - 多客户端订阅地址生成
+  - 客户端模板管理
 - `audit`
-  - simple audit log list
-  - JSON persistence
+  - 简单审计日志列表
+- `settings`
+  - LDAP 设置
+  - OIDC 设置
+  - 数据库设置
 
-## Current Storage Mode
+## 当前存储模式
 
-Current development storage is file-based JSON.
+当前开发环境默认使用数据库持久化。
 
-Data files are created under:
+本地默认方案：
 
-- `./data/users.json`
-- `./data/permissions.json`
-- `./data/subscriptions.json`
-- `./data/audit_logs.json`
+- `SQLite`
+- 配置文件：`./config/control-plane.yaml`
+- 数据库文件：`./data/control-plane.db`
 
-This is intentional for the current stage so that:
+隔离验证方案：
 
-- features can be iterated quickly
-- behavior and UI can be confirmed before moving to MySQL / ClickHouse
+- 配置文件：`./demo/control-plane.sqlite.yaml`
+- 数据库文件：`./demo/data/control-plane.db`
 
-## Current Demo Routes
+生产环境可切换为：
 
-Login and user entry:
+- `PostgreSQL`
+
+## 当前演示路由
+
+登录与用户入口：
 
 - `/login`
 - `/login/ldap`
@@ -85,7 +89,7 @@ Login and user entry:
 - `/user`
 - `/logout`
 
-Admin routes:
+管理后台：
 
 - `/admin/dashboard`
 - `/admin/users`
@@ -96,14 +100,14 @@ Admin routes:
 - `/admin/settings`
 - `/admin/logs`
 
-Subscription output:
+订阅输出：
 
 - `/sub/{token}`
 - `/sub/{token}/clash`
 - `/sub/{token}/singbox`
 - `/sub/{token}/v2ray`
 
-## Run
+## 运行
 
 ```bash
 source /opt/v2/.tooling/env.sh
@@ -111,11 +115,34 @@ cd /opt/v2/v2-plane
 go run ./cmd/server
 ```
 
-Default listen address:
+默认监听地址：
 
 - `0.0.0.0:9090`
 
-## Build
+## 本地 Demo 验证
+
+如果你想隔离验证当前认证 / 权限控制流程，可以直接使用独立 SQLite demo：
+
+```bash
+cd /opt/v2/v2-plane
+bash demo/run.sh
+```
+
+默认演示账号：
+
+- 本地管理员：`admin / admin`
+- LDAP 演示用户：`alice / 任意密码`
+- LDAP 拒绝示例：`contractor / 任意密码`
+- SSO 演示：访问 `/login/sso/enterprise`
+
+自动化快速验证：
+
+```bash
+cd /opt/v2/v2-plane
+make verify-auth
+```
+
+## 构建
 
 ```bash
 source /opt/v2/.tooling/env.sh
@@ -123,25 +150,23 @@ cd /opt/v2/v2-plane
 go build -o bin/v2-plane ./cmd/server
 ```
 
-## Current UI Policy
+## 当前 UI 约束
 
-The UI direction is already aligned and should not be reinvented per page.
+当前 UI 方向已经定下，不应每个页面重新发明。
 
-Rules:
+规则：
 
-- continue to reuse the approved UI structure from the bridge prototype
-- do not redesign pages from scratch without confirmation
-- future pages should prefer mature open-source page structures and interactions
-- do not add marketing-style copy or decorative layout noise
+- 继续复用桥接原型里已经确认过的 UI 结构
+- 未经确认不要推翻页面结构重做
+- 新页面优先延续成熟开源页面结构和交互方式
+- 不要加入营销式文案或无意义装饰
 
-## Next Functional Priorities
+## 下一阶段优先事项
 
-Near-term priorities remain:
+近阶段优先级仍然是：
 
-1. `users` from JSON to database persistence
-2. `permissions` from JSON to database persistence
-3. real LDAP integration
-4. real OIDC integration
-5. subscription management beyond address generation
-6. node management
-7. richer audit statistics
+1. 真实 LDAP 接入
+2. 真实 OIDC 接入
+3. 节点管理
+4. 更完整的订阅策略与模板管理
+5. 更丰富的审计统计

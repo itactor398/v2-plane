@@ -1,91 +1,98 @@
-# Modules
+# 模块说明
 
 ## 1. Auth
 
-Responsibilities:
+职责：
 
-- LDAP login
-- OIDC / SSO login
-- session issuance
-- identity binding by email
-- future:
-  - real LDAP validation
-  - real OIDC callback exchange
+- 账号密码登录
+- OIDC / SSO 登录
+- 会话签发
+- 本地管理员账号支持
+- 后续：
+  - 真实 LDAP 校验
+  - 真实 OIDC 回调交换
 
-Current status:
+当前状态：
 
-- runnable demo flow exists
+- 已有可运行演示流程
+- 支持本地管理员 `admin / admin`
+- 账号密码登录与 SSO 演示都可跑通
 
 ## 2. Users
 
-Responsibilities:
+职责：
 
-- local user records
-- archived user records
-- lifecycle operations
-- archive / restore / hard delete
+- 本地用户记录
+- 已归档用户记录
+- 生命周期操作
+- 归档 / 恢复 / 硬删除
 
-Current status:
+当前状态：
 
-- implemented with JSON persistence
+- 已接入统一存储层
+- 默认本地使用 SQLite
+- 可切换 PostgreSQL
 
 ## 3. Permissions
 
-Responsibilities:
+职责：
 
-- rules based on OU
-- rules based on group
-- rules based on individual user
-- policies:
-  - admin
-  - allow
-  - deny
-- default deny when no rule matches
+- 基于 OU 的规则
+- 基于用户组的规则
+- 基于个人用户的规则
+- 策略：
+  - 管理员
+  - 允许登录
+  - 拒绝登录
+- 未命中规则时默认拒绝
 
-Current status:
+当前状态：
 
-- implemented with JSON persistence
+- 已接入统一存储层
+- 已真正接入登录授权和后台管理员授权
 
 ## 4. Subscriptions
 
-Responsibilities:
+职责：
 
-- user subscription address
-- multi-client subscription output
-- administrator-defined rule packs
-- strategy merge before delivery
+- 用户订阅地址
+- 多客户端订阅输出
+- 管理员定义规则包
+- 下发前策略合并
 
-Current status:
+当前状态：
 
-- first version exists:
-  - token generation
-  - multiple client URLs
-  - client profile templates
+- 第一版已经可用：
+  - 令牌生成
+  - 多客户端 URL
+  - 客户端模板管理
+- 已接入统一存储层
 
 ## 5. Nodes
 
-Responsibilities:
+职责：
 
-- node registration
-- node grouping
-- runtime configuration delivery
-- health and sync
+- 节点注册
+- 节点分组
+- 运行时配置下发
+- 健康状态与同步
 
-Current status:
+当前状态：
 
-- placeholder only
+- 目前仍是占位模块
 
 ## 6. Audit
 
-Responsibilities:
+职责：
 
-- traffic statistics
-- request statistics
-- destination domain statistics
-- destination IP statistics
-- management audit logs
+- 流量统计
+- 请求统计
+- 目标域名统计
+- 目标 IP 统计
+- 管理审计日志
 
-Current status:
+当前状态：
 
-- simple audit log list exists
-- advanced statistics not started yet
+- 已有简单审计日志列表
+- 已接入统一存储层
+- 高级统计尚未开始

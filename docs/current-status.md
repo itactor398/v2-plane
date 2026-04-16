@@ -1,104 +1,113 @@
-# Current Status
+# 当前状态
 
-## Date
+## 日期
 
-Current checkpoint: `2026-04-16`
+当前检查点：`2026-04-16`
 
-## What Exists Now
+## 目前已有内容
 
-The new control plane already has:
+新的控制平面当前已经具备：
 
-- a runnable Go server
-- login page
-- admin page shell with fixed left navigation
-- local session demo flow
-- user list page
-- permission control page
-- subscription page
-- settings page
-- logs page
+- 可运行的 Go 服务
+- 登录页
+- 固定左侧导航的后台壳子
+- 本地会话流程
+- 用户列表页
+- 权限控制页
+- 订阅页
+- 设置页
+- 日志页
+- 内置本地管理员 `admin / admin`
+- 本地 `SQLite` 持久化
+- 可切换 `PostgreSQL` 持久化
 
-## What Is Still Demo-Level
+## 仍然属于 Demo 级别的部分
 
-These parts still use simplified logic:
+这些模块目前仍然是简化实现：
 
-- LDAP authentication
-- OIDC / SSO callback handling
-- LDAP directory data
-- node management
-- audit statistics
+- LDAP 实际认证
+- OIDC / SSO 实际回调交换
+- LDAP 目录数据
+- 节点管理
+- 审计统计
 
-## What Is Already Stateful
+## 已经有状态持久化的部分
 
-The following are already persisted to local JSON files:
+以下内容已经可以持久化到数据库：
 
-- users
-- permission rules
-- subscriptions
-- audit logs
+- 用户
+- 权限规则
+- 订阅
+- 审计日志
 
-## Confirmed Product Rules
+默认本地开发使用：
 
-### Login
+- `SQLite`
 
-- account/password login via LDAP
-- SSO login via internal OIDC
-- account binding by email
+生产环境可切换：
 
-### User lifecycle
+- `PostgreSQL`
 
-- default management action: archive
-- privileged action: hard delete
-- archived users release reusable identifiers
+## 已确认的产品规则
 
-### Permission control
+### 登录
 
-Match types:
+- 账号密码登录支持：
+  - 本地管理员 `admin / admin`
+  - LDAP 演示登录
+- SSO 登录支持 OIDC 演示回调
+- 本地管理员不依赖外部目录即可进入后台
+
+### 用户生命周期
+
+- 默认管理动作：归档
+- 高权限动作：硬删除
+- 已归档用户释放可复用标识
+
+### 权限控制
+
+匹配类型：
 
 - OU
-- group
-- user
+- 用户组
+- 用户
 
-Policies:
+策略：
 
-- admin
-- allow login
-- deny login
+- 管理员
+- 允许登录
+- 拒绝登录
 
-Default policy:
+默认策略：
 
-- deny if no rule matches
+- 未命中规则则拒绝登录
 
-### Subscriptions
+### 订阅
 
-Users should be able to:
+用户应该可以：
 
-- get their own subscription address
-- receive multiple client formats
+- 获取自己的订阅地址
+- 获取多种客户端格式
 
-Administrators should be able to:
+管理员应该可以：
 
-- define client profiles
-- define subscription rule packs
+- 定义客户端模板
+- 定义订阅规则包
 
-### Audit
+### 审计
 
-Planned target:
+规划目标：
 
-- traffic statistics
-- request statistics
-- destination domain statistics
-- destination IP statistics
+- 流量统计
+- 请求统计
+- 目标域名统计
+- 目标 IP 统计
 
-## Immediate Next Step
+## 当前最直接的下一步
 
-The next development step should continue from:
+后续开发建议基于以下前提继续：
 
-- stable UI
-- current JSON persistence
-
-and move towards:
-
-- real persistence
-- real LDAP / OIDC
-- real subscription delivery policy
+- 保持当前已确认 UI
+- 继续沿用当前认证 / 权限闭环
+- 在此基础上接入真实 LDAP / OIDC
+- 逐步扩展节点、订阅策略、审计统计

@@ -1,38 +1,44 @@
-# Roadmap
+# 路线图
 
-## Phase 1
+## 阶段 1
 
-- identity and login
-- permission control
-- user lifecycle
-- admin console scaffold
+- 身份与登录
+- 权限控制
+- 用户生命周期
+- 后台控制台骨架
 
-Current status:
+当前状态：
 
-- mostly in place as a runnable demo system
+- 基本已经完成，并且具备可运行演示闭环
 
-## Phase 2
+## 阶段 2
 
-- users persistence hardening
-- permissions persistence hardening
-- real LDAP integration
-- real OIDC integration
+- 用户持久化加固
+- 权限持久化加固
+- 真实 LDAP 接入
+- 真实 OIDC 接入
 
-## Phase 3
+当前状态：
 
-- subscription center
-- client output formats
-- policy pack delivery
-- user-visible subscription management
+- 本地数据库持久化已经完成
+- PostgreSQL 切换能力已经具备
+- 真实 LDAP / OIDC 仍待接入
 
-## Phase 4
+## 阶段 3
 
-- node management
-- node sync API
-- runtime config delivery
+- 订阅中心
+- 客户端输出格式
+- 策略包下发
+- 用户可见的订阅管理
 
-## Phase 5
+## 阶段 4
 
-- audit pipeline
-- traffic / request / domain / IP statistics
-- searchable event records
+- 节点管理
+- 节点同步 API
+- 运行时配置下发
+
+## 阶段 5
+
+- 审计流水线
+- 流量 / 请求 / 域名 / IP 统计
+- 可检索事件记录
