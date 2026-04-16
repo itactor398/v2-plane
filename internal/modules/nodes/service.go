@@ -1,10 +1,13 @@
 package nodes
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"v2-plane/internal/storage"
 )
@@ -15,10 +18,13 @@ type Node struct {
 	Group          string   `json:"group"`
 	Region         string   `json:"region"`
 	Protocol       string   `json:"protocol"`
+	NodeType       string   `json:"node_type"`
 	ClassLabel     string   `json:"class_label"`
 	TrafficRate    string   `json:"traffic_rate"`
 	Host           string   `json:"host"`
 	Port           int      `json:"port"`
+	ListenIP       string   `json:"listen_ip"`
+	SendIP         string   `json:"send_ip"`
 	Security       string   `json:"security"`
 	Transport      string   `json:"transport"`
 	SNI            string   `json:"sni"`
@@ -30,6 +36,9 @@ type Node struct {
 	Password       string   `json:"password"`
 	Cipher         string   `json:"cipher"`
 	AllowInsecure  bool     `json:"allow_insecure"`
+	AgentToken     string   `json:"agent_token"`
+	LastCheckAt    string   `json:"last_check_at"`
+	LastPushAt     string   `json:"last_push_at"`
 	Online         bool     `json:"online"`
 	OnlineUsers    int      `json:"online_users"`
 	BandwidthUsed  string   `json:"bandwidth_used"`
@@ -44,10 +53,13 @@ type Input struct {
 	Group          string
 	Region         string
 	Protocol       string
+	NodeType       string
 	ClassLabel     string
 	TrafficRate    string
 	Host           string
 	Port           int
+	ListenIP       string
+	SendIP         string
 	Security       string
 	Transport      string
 	SNI            string
@@ -59,6 +71,7 @@ type Input struct {
 	Password       string
 	Cipher         string
 	AllowInsecure  bool
+	AgentToken     string
 	BandwidthLimit string
 	Tags           string
 	Description    string
@@ -82,11 +95,14 @@ func NewService(store storage.Store) *Service {
 				Name:           "上海 IEPL 01",
 				Group:          "核心",
 				Region:         "上海",
-				Protocol:       "vless",
+				Protocol:       "vmess",
+				NodeType:       "xray",
 				ClassLabel:     "Lv.1",
 				TrafficRate:    "1.0",
 				Host:           "sh-01.edge.company.com",
 				Port:           443,
+				ListenIP:       "0.0.0.0",
+				SendIP:         "0.0.0.0",
 				Security:       "reality",
 				Transport:      "tcp",
 				SNI:            "gateway.company.com",
@@ -94,6 +110,9 @@ func NewService(store storage.Store) *Service {
 				ShortID:        "a1b2c3d4",
 				UUID:           "9b2cbdb1-6d6a-4f77-b6cc-2f8879360c01",
 				AllowInsecure:  false,
+				AgentToken:     randomToken(32),
+				LastCheckAt:    time.Now().Add(-20 * time.Second).Format(time.RFC3339),
+				LastPushAt:     time.Now().Add(-45 * time.Second).Format(time.RFC3339),
 				Online:         true,
 				OnlineUsers:    128,
 				BandwidthUsed:  "1.2 TB",
@@ -108,10 +127,13 @@ func NewService(store storage.Store) *Service {
 				Group:          "核心",
 				Region:         "香港",
 				Protocol:       "trojan",
+				NodeType:       "xray",
 				ClassLabel:     "Lv.1",
 				TrafficRate:    "1.2",
 				Host:           "hk-02.edge.company.com",
 				Port:           443,
+				ListenIP:       "0.0.0.0",
+				SendIP:         "0.0.0.0",
 				Security:       "tls",
 				Transport:      "ws",
 				SNI:            "cdn.company.com",
@@ -119,6 +141,9 @@ func NewService(store storage.Store) *Service {
 				HostHeader:     "cdn.company.com",
 				Password:       "trojan-demo-password",
 				AllowInsecure:  false,
+				AgentToken:     randomToken(32),
+				LastCheckAt:    time.Now().Add(-35 * time.Second).Format(time.RFC3339),
+				LastPushAt:     time.Now().Add(-1 * time.Minute).Format(time.RFC3339),
 				Online:         true,
 				OnlineUsers:    86,
 				BandwidthUsed:  "860 GB",
@@ -133,15 +158,21 @@ func NewService(store storage.Store) *Service {
 				Group:          "实验",
 				Region:         "新加坡",
 				Protocol:       "hysteria2",
+				NodeType:       "xray",
 				ClassLabel:     "Lv.2",
 				TrafficRate:    "1.5",
 				Host:           "sg-anycast.edge.company.com",
 				Port:           8443,
+				ListenIP:       "0.0.0.0",
+				SendIP:         "0.0.0.0",
 				Security:       "tls",
 				Transport:      "quic",
 				SNI:            "anycast.company.com",
 				Password:       "hy2-demo-password",
 				AllowInsecure:  false,
+				AgentToken:     randomToken(32),
+				LastCheckAt:    "",
+				LastPushAt:     "",
 				Online:         false,
 				OnlineUsers:    0,
 				BandwidthUsed:  "320 GB",
@@ -180,6 +211,19 @@ func (s *Service) ByID(id int64) *Node {
 	defer s.mu.RUnlock()
 	for _, node := range s.nodes {
 		if node.ID == id {
+			copyNode := node
+			return &copyNode
+		}
+	}
+	return nil
+}
+
+func (s *Service) ByAgentToken(token string) *Node {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	token = strings.TrimSpace(token)
+	for _, node := range s.nodes {
+		if node.AgentToken == token {
 			copyNode := node
 			return &copyNode
 		}
@@ -228,9 +272,12 @@ func (s *Service) Update(id int64, input Input) error {
 		if err != nil {
 			return err
 		}
+		node.AgentToken = keepOrDefault(input.AgentToken, s.nodes[i].AgentToken, randomToken(32))
 		node.Online = s.nodes[i].Online
 		node.OnlineUsers = s.nodes[i].OnlineUsers
 		node.BandwidthUsed = s.nodes[i].BandwidthUsed
+		node.LastCheckAt = s.nodes[i].LastCheckAt
+		node.LastPushAt = s.nodes[i].LastPushAt
 		s.nodes[i] = node
 		return s.saveLocked()
 	}
@@ -265,6 +312,32 @@ func (s *Service) load() error {
 			s.nextID = node.ID + 1
 		}
 	}
+	changed := false
+	for i := range s.nodes {
+		if strings.TrimSpace(s.nodes[i].NodeType) == "" {
+			s.nodes[i].NodeType = "xray"
+			changed = true
+		}
+		if strings.TrimSpace(s.nodes[i].AgentToken) == "" {
+			s.nodes[i].AgentToken = randomToken(32)
+			changed = true
+		}
+		if strings.TrimSpace(s.nodes[i].ListenIP) == "" {
+			s.nodes[i].ListenIP = "0.0.0.0"
+			changed = true
+		}
+		if strings.TrimSpace(s.nodes[i].SendIP) == "" {
+			s.nodes[i].SendIP = "0.0.0.0"
+			changed = true
+		}
+		if strings.EqualFold(strings.TrimSpace(s.nodes[i].Protocol), "vless") {
+			s.nodes[i].Protocol = "vmess"
+			changed = true
+		}
+	}
+	if changed {
+		_ = s.saveLocked()
+	}
 	return nil
 }
 
@@ -289,7 +362,7 @@ func buildNode(id int64, input Input) (Node, error) {
 	}
 	protocol := strings.ToLower(strings.TrimSpace(input.Protocol))
 	if protocol == "" {
-		protocol = "vless"
+		protocol = "vmess"
 	}
 	security := strings.ToLower(strings.TrimSpace(input.Security))
 	if security == "" {
@@ -299,16 +372,23 @@ func buildNode(id int64, input Input) (Node, error) {
 	if transport == "" {
 		transport = "tcp"
 	}
+	nodeType := strings.ToLower(strings.TrimSpace(input.NodeType))
+	if nodeType == "" {
+		nodeType = "xray"
+	}
 	return Node{
 		ID:             id,
 		Name:           name,
 		Group:          strings.TrimSpace(input.Group),
 		Region:         strings.TrimSpace(input.Region),
 		Protocol:       protocol,
+		NodeType:       nodeType,
 		ClassLabel:     strings.TrimSpace(input.ClassLabel),
 		TrafficRate:    nonEmpty(strings.TrimSpace(input.TrafficRate), "1.0"),
 		Host:           host,
 		Port:           input.Port,
+		ListenIP:       nonEmpty(strings.TrimSpace(input.ListenIP), "0.0.0.0"),
+		SendIP:         nonEmpty(strings.TrimSpace(input.SendIP), "0.0.0.0"),
 		Security:       security,
 		Transport:      transport,
 		SNI:            strings.TrimSpace(input.SNI),
@@ -320,6 +400,7 @@ func buildNode(id int64, input Input) (Node, error) {
 		Password:       strings.TrimSpace(input.Password),
 		Cipher:         strings.TrimSpace(input.Cipher),
 		AllowInsecure:  input.AllowInsecure,
+		AgentToken:     nonEmpty(strings.TrimSpace(input.AgentToken), randomToken(32)),
 		Online:         false,
 		OnlineUsers:    0,
 		BandwidthUsed:  "0 GB",
@@ -357,4 +438,68 @@ func ParsePort(raw string) (int, error) {
 		return 0, nil
 	}
 	return strconv.Atoi(value)
+}
+
+func keepOrDefault(value, current, fallback string) string {
+	value = strings.TrimSpace(value)
+	if value != "" {
+		return value
+	}
+	current = strings.TrimSpace(current)
+	if current != "" {
+		return current
+	}
+	return fallback
+}
+
+func randomToken(length int) string {
+	buf := make([]byte, (length/2)+1)
+	if _, err := rand.Read(buf); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(buf)[:length]
+}
+
+func (s *Service) UpdateHeartbeat(id int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.nodes {
+		if s.nodes[i].ID != id {
+			continue
+		}
+		s.nodes[i].LastCheckAt = time.Now().Format(time.RFC3339)
+		s.nodes[i].Online = true
+		return s.saveLocked()
+	}
+	return fmt.Errorf("节点不存在")
+}
+
+func (s *Service) UpdateOnline(id int64, onlineUsers int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.nodes {
+		if s.nodes[i].ID != id {
+			continue
+		}
+		s.nodes[i].OnlineUsers = onlineUsers
+		s.nodes[i].LastPushAt = time.Now().Format(time.RFC3339)
+		s.nodes[i].Online = true
+		return s.saveLocked()
+	}
+	return fmt.Errorf("节点不存在")
+}
+
+func (s *Service) AddBandwidthUsage(id int64, additional string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.nodes {
+		if s.nodes[i].ID != id {
+			continue
+		}
+		s.nodes[i].BandwidthUsed = additional
+		s.nodes[i].LastPushAt = time.Now().Format(time.RFC3339)
+		s.nodes[i].Online = true
+		return s.saveLocked()
+	}
+	return fmt.Errorf("节点不存在")
 }

@@ -23,7 +23,8 @@ import (
 )
 
 func TestAuthAndPermissionSmokeFlow(t *testing.T) {
-	handler := newSQLiteBackedHandler(t)
+	env := newSQLiteBackedEnv(t)
+	handler := env.handler
 
 	loginPage := performRequest(t, handler, http.MethodGet, "/login", "", nil)
 	if loginPage.Code != http.StatusOK {
@@ -121,7 +122,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 		"name":            {"Smoke HK Edge"},
 		"group":           {"核心"},
 		"region":          {"香港"},
-		"protocol":        {"vless"},
+		"protocol":        {"vmess"},
 		"class_label":     {"Lv.1"},
 		"traffic_rate":    {"1.0"},
 		"host":            {"hk-edge.example.com"},
@@ -168,9 +169,98 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 		t.Fatalf("expected audit page 200, got %d", auditPage.Code)
 	}
 	assertBodyContains(t, auditPage, "流量审计")
+
+	nodeToken := env.nodeService.ByID(1).AgentToken
+
+	nodeConfigReq := httptest.NewRequest(http.MethodGet, "/api/node/config?token="+url.QueryEscape(nodeToken), nil)
+	nodeConfigRec := httptest.NewRecorder()
+	handler.ServeHTTP(nodeConfigRec, nodeConfigReq)
+	if nodeConfigRec.Code != http.StatusOK {
+		t.Fatalf("expected node config 200, got %d", nodeConfigRec.Code)
+	}
+	assertBodyContains(t, nodeConfigRec, "sh-01.edge.company.com")
+
+	nodeUsersReq := httptest.NewRequest(http.MethodGet, "/api/node/users?token="+url.QueryEscape(nodeToken), nil)
+	nodeUsersRec := httptest.NewRecorder()
+	handler.ServeHTTP(nodeUsersRec, nodeUsersReq)
+	if nodeUsersRec.Code != http.StatusOK {
+		t.Fatalf("expected node users 200, got %d", nodeUsersRec.Code)
+	}
+	assertBodyContains(t, nodeUsersRec, "alice@company.com")
+
+	heartbeatReq := httptest.NewRequest(http.MethodPost, "/api/node/heartbeat?token="+url.QueryEscape(nodeToken), nil)
+	heartbeatRec := httptest.NewRecorder()
+	handler.ServeHTTP(heartbeatRec, heartbeatReq)
+	if heartbeatRec.Code != http.StatusOK {
+		t.Fatalf("expected heartbeat 200, got %d", heartbeatRec.Code)
+	}
+
+	onlineReq := httptest.NewRequest(http.MethodPost, "/api/node/online?token="+url.QueryEscape(nodeToken), strings.NewReader(`{"online_users":42}`))
+	onlineReq.Header.Set("Content-Type", "application/json")
+	onlineRec := httptest.NewRecorder()
+	handler.ServeHTTP(onlineRec, onlineReq)
+	if onlineRec.Code != http.StatusOK {
+		t.Fatalf("expected online report 200, got %d", onlineRec.Code)
+	}
+
+	trafficReq := httptest.NewRequest(http.MethodPost, "/api/node/traffic?token="+url.QueryEscape(nodeToken), strings.NewReader(`{"records":[{"user_email":"alice@company.com","upload_mb":12,"download_mb":34,"source_ip":"1.1.1.1","location":"Tokyo"}]}`))
+	trafficReq.Header.Set("Content-Type", "application/json")
+	trafficRec := httptest.NewRecorder()
+	handler.ServeHTTP(trafficRec, trafficReq)
+	if trafficRec.Code != http.StatusOK {
+		t.Fatalf("expected traffic report 200, got %d", trafficRec.Code)
+	}
+	if env.nodeService.ByID(1).BandwidthUsed != "46 MB" {
+		t.Fatalf("expected node bandwidth usage to update, got %+v", env.nodeService.ByID(1))
+	}
+
+	onlineIPsReq := httptest.NewRequest(http.MethodPost, "/api/node/online-ips?token="+url.QueryEscape(nodeToken), strings.NewReader(`{"sessions":[{"user_email":"alice@company.com","source_ip":"1.1.1.1","last_seen_at":"2026-04-17 20:00:00","location":"Tokyo"}]}`))
+	onlineIPsReq.Header.Set("Content-Type", "application/json")
+	onlineIPsRec := httptest.NewRecorder()
+	handler.ServeHTTP(onlineIPsRec, onlineIPsReq)
+	if onlineIPsRec.Code != http.StatusOK {
+		t.Fatalf("expected online ip report 200, got %d", onlineIPsRec.Code)
+	}
+
+	nodeAuditReq := httptest.NewRequest(http.MethodPost, "/api/node/audit?token="+url.QueryEscape(nodeToken), strings.NewReader(`{"events":[{"level":"info","event_type":"runtime.reload","message":"xray config reloaded","detail":"sync once completed"}]}`))
+	nodeAuditReq.Header.Set("Content-Type", "application/json")
+	nodeAuditRec := httptest.NewRecorder()
+	handler.ServeHTTP(nodeAuditRec, nodeAuditReq)
+	if nodeAuditRec.Code != http.StatusOK {
+		t.Fatalf("expected node audit report 200, got %d", nodeAuditRec.Code)
+	}
+
+	accessReq := httptest.NewRequest(http.MethodPost, "/api/node/access?token="+url.QueryEscape(nodeToken), strings.NewReader(`{"records":[{"user_email":"alice@company.com","source_ip":"1.1.1.1","target":"tcp:chat.openai.com:443","target_host":"chat.openai.com","target_port":"443","network":"tcp","status":"accepted","detour":"inbound-main >> direct","occurred_at":"2026-04-17 20:01:02"}]}`))
+	accessReq.Header.Set("Content-Type", "application/json")
+	accessRec := httptest.NewRecorder()
+	handler.ServeHTTP(accessRec, accessReq)
+	if accessRec.Code != http.StatusOK {
+		t.Fatalf("expected access report 200, got %d", accessRec.Code)
+	}
+
+	auditPage = performRequest(t, handler, http.MethodGet, "/admin/audit", "", []*http.Cookie{adminCookie})
+	if auditPage.Code != http.StatusOK {
+		t.Fatalf("expected audit page 200 after node reports, got %d", auditPage.Code)
+	}
+	assertBodyContains(t, auditPage, "最近访问目标")
+	assertBodyContains(t, auditPage, "chat.openai.com")
+	assertBodyContains(t, auditPage, "在线 IP 会话")
+	assertBodyContains(t, auditPage, "1.1.1.1")
+	assertBodyContains(t, auditPage, "节点运行事件")
+	assertBodyContains(t, auditPage, "runtime.reload")
+}
+
+type testEnv struct {
+	handler      http.Handler
+	nodeService  *nodes.Service
+	auditService *audit.Service
 }
 
 func newSQLiteBackedHandler(t *testing.T) http.Handler {
+	return newSQLiteBackedEnv(t).handler
+}
+
+func newSQLiteBackedEnv(t *testing.T) testEnv {
 	t.Helper()
 
 	dbPath := filepath.Join(t.TempDir(), "control-plane.db")
@@ -197,7 +287,11 @@ func newSQLiteBackedHandler(t *testing.T) http.Handler {
 	subscriptionService := subscriptions.NewService(sqliteStore, userService, nodeService)
 	auditService := audit.NewService(sqliteStore)
 
-	return New(cfgManager, authService, userService, permissionService, nodeService, subscriptionService, auditService)
+	return testEnv{
+		handler:      New(cfgManager, authService, userService, permissionService, nodeService, subscriptionService, auditService),
+		nodeService:  nodeService,
+		auditService: auditService,
+	}
 }
 
 func performRequest(t *testing.T, handler http.Handler, method, target, body string, cookies []*http.Cookie) *httptest.ResponseRecorder {

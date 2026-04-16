@@ -72,6 +72,21 @@ func (s *Service) List() []User {
 	return out
 }
 
+func (s *Service) ActiveProxyUsers() []User {
+	users := s.List()
+	out := make([]User, 0, len(users))
+	for _, user := range users {
+		if user.Status != "active" {
+			continue
+		}
+		if strings.TrimSpace(user.ProxyUUID) == "" || strings.TrimSpace(user.ProxyPassword) == "" {
+			continue
+		}
+		out = append(out, user)
+	}
+	return out
+}
+
 func (s *Service) CurrentAndArchived() (current []User, archived []User) {
 	for _, user := range s.List() {
 		if user.Status == "archived" {

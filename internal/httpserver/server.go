@@ -2,12 +2,15 @@ package httpserver
 
 import (
 	"embed"
+	"encoding/json"
 	"fmt"
 	"html/template"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"v2-plane/internal/config"
 	"v2-plane/internal/modules/audit"
@@ -69,6 +72,14 @@ func New(cfgManager *config.Manager, authService *auth.Service, userService *use
 	mux.HandleFunc("/logout", s.handleLogout)
 	mux.HandleFunc("/user", s.handleUser)
 	mux.HandleFunc("/sub/", s.handleSubscription)
+	mux.HandleFunc("/api/node/config", s.handleNodeAPIConfig)
+	mux.HandleFunc("/api/node/users", s.handleNodeAPIUsers)
+	mux.HandleFunc("/api/node/heartbeat", s.handleNodeAPIHeartbeat)
+	mux.HandleFunc("/api/node/traffic", s.handleNodeAPITraffic)
+	mux.HandleFunc("/api/node/online", s.handleNodeAPIOnline)
+	mux.HandleFunc("/api/node/online-ips", s.handleNodeAPIOnlineIPs)
+	mux.HandleFunc("/api/node/audit", s.handleNodeAPIAudit)
+	mux.HandleFunc("/api/node/access", s.handleNodeAPIAccess)
 	mux.HandleFunc("/admin", s.handleAdmin)
 	mux.HandleFunc("/admin/dashboard", s.handleAdminDashboard)
 	mux.HandleFunc("/admin/users", s.handleAdminUsers)
@@ -256,6 +267,305 @@ func (s *Server) handleSubscription(w http.ResponseWriter, r *http.Request) {
 	content := s.subService.RenderProfile(token, clientType)
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = fmt.Fprint(w, content)
+}
+
+func (s *Server) handleNodeAPIConfig(w http.ResponseWriter, r *http.Request) {
+	node, ok := s.requireNode(w, r)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"node": map[string]any{
+			"id":              node.ID,
+			"name":            node.Name,
+			"node_type":       node.NodeType,
+			"protocol":        node.Protocol,
+			"group":           node.Group,
+			"region":          node.Region,
+			"traffic_rate":    node.TrafficRate,
+			"server":          node.Host,
+			"port":            node.Port,
+			"listen_ip":       node.ListenIP,
+			"send_ip":         node.SendIP,
+			"security":        node.Security,
+			"transport":       node.Transport,
+			"sni":             node.SNI,
+			"path":            node.Path,
+			"host_header":     node.HostHeader,
+			"public_key":      node.PublicKey,
+			"short_id":        node.ShortID,
+			"uuid":            node.UUID,
+			"password":        node.Password,
+			"cipher":          node.Cipher,
+			"allow_insecure":  node.AllowInsecure,
+			"bandwidth_limit": node.BandwidthLimit,
+			"tags":            node.Tags,
+			"description":     node.Description,
+		},
+		"base_config": map[string]any{
+			"pull_interval_seconds": 60,
+			"push_interval_seconds": 30,
+		},
+	})
+}
+
+func (s *Server) handleNodeAPIUsers(w http.ResponseWriter, r *http.Request) {
+	node, ok := s.requireNode(w, r)
+	if !ok {
+		return
+	}
+	usersData := s.userService.ActiveProxyUsers()
+	usersPayload := make([]map[string]any, 0, len(usersData))
+	for _, user := range usersData {
+		usersPayload = append(usersPayload, map[string]any{
+			"id":            user.ID,
+			"email":         user.Email,
+			"uuid":          user.ProxyUUID,
+			"password":      user.ProxyPassword,
+			"method":        user.ProxyMethod,
+			"rate":          node.TrafficRate,
+			"node_group":    node.Group,
+			"class_label":   node.ClassLabel,
+			"is_admin":      user.IsAdmin,
+			"last_login_at": user.LastLoginAt.Format("2006-01-02 15:04:05"),
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"node_id": node.ID,
+		"users":   usersPayload,
+	})
+}
+
+func (s *Server) handleNodeAPIHeartbeat(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	node, ok := s.requireNode(w, r)
+	if !ok {
+		return
+	}
+	if err := s.nodeService.UpdateHeartbeat(node.ID); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	s.auditService.Append("node.heartbeat", "success", fmt.Sprintf("%s heartbeat", node.Name))
+	writeJSON(w, http.StatusOK, map[string]any{"data": true})
+}
+
+func (s *Server) handleNodeAPITraffic(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	node, ok := s.requireNode(w, r)
+	if !ok {
+		return
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid body"})
+		return
+	}
+	var payload struct {
+		Records []struct {
+			UserEmail  string  `json:"user_email"`
+			UploadMB   float64 `json:"upload_mb"`
+			DownloadMB float64 `json:"download_mb"`
+			SourceIP   string  `json:"source_ip"`
+			Location   string  `json:"location"`
+		} `json:"records"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid json"})
+		return
+	}
+	now := timeNowString()
+	records := make([]audit.TrafficRecord, 0, len(payload.Records))
+	var totalMB float64
+	for _, row := range payload.Records {
+		totalMB += row.UploadMB + row.DownloadMB
+		records = append(records, audit.TrafficRecord{
+			Time:         now,
+			UserEmail:    row.UserEmail,
+			NodeName:     node.Name,
+			UploadMB:     row.UploadMB,
+			DownloadMB:   row.DownloadMB,
+			RequestCount: 1,
+			SourceIP:     row.SourceIP,
+			Location:     row.Location,
+		})
+	}
+	s.auditService.AppendTrafficBatch(records)
+	_ = s.nodeService.AddBandwidthUsage(node.ID, fmt.Sprintf("%.0f MB", totalMB))
+	writeJSON(w, http.StatusOK, map[string]any{"data": true})
+}
+
+func (s *Server) handleNodeAPIOnline(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	node, ok := s.requireNode(w, r)
+	if !ok {
+		return
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid body"})
+		return
+	}
+	var payload struct {
+		OnlineUsers int `json:"online_users"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid json"})
+		return
+	}
+	if err := s.nodeService.UpdateOnline(node.ID, payload.OnlineUsers); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	s.auditService.AppendOnlineEvent(node.Name, payload.OnlineUsers)
+	writeJSON(w, http.StatusOK, map[string]any{"data": true})
+}
+
+func (s *Server) handleNodeAPIOnlineIPs(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	node, ok := s.requireNode(w, r)
+	if !ok {
+		return
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid body"})
+		return
+	}
+	var payload struct {
+		Sessions []struct {
+			UserEmail  string `json:"user_email"`
+			SourceIP   string `json:"source_ip"`
+			LastSeenAt string `json:"last_seen_at"`
+			Location   string `json:"location"`
+		} `json:"sessions"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid json"})
+		return
+	}
+	now := timeNowString()
+	sessions := make([]audit.OnlineSession, 0, len(payload.Sessions))
+	for _, row := range payload.Sessions {
+		sessions = append(sessions, audit.OnlineSession{
+			Time:       now,
+			UserEmail:  row.UserEmail,
+			NodeName:   node.Name,
+			SourceIP:   row.SourceIP,
+			LastSeenAt: row.LastSeenAt,
+			Location:   row.Location,
+		})
+	}
+	s.auditService.AppendOnlineSessions(sessions)
+	writeJSON(w, http.StatusOK, map[string]any{"data": true})
+}
+
+func (s *Server) handleNodeAPIAudit(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	node, ok := s.requireNode(w, r)
+	if !ok {
+		return
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid body"})
+		return
+	}
+	var payload struct {
+		Events []struct {
+			Level     string `json:"level"`
+			EventType string `json:"event_type"`
+			Message   string `json:"message"`
+			Detail    string `json:"detail"`
+		} `json:"events"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid json"})
+		return
+	}
+	now := timeNowString()
+	events := make([]audit.NodeAuditEvent, 0, len(payload.Events))
+	for _, row := range payload.Events {
+		events = append(events, audit.NodeAuditEvent{
+			Time:      now,
+			NodeName:  node.Name,
+			Level:     row.Level,
+			EventType: row.EventType,
+			Message:   row.Message,
+			Detail:    row.Detail,
+		})
+	}
+	s.auditService.AppendNodeAuditEvents(events)
+	writeJSON(w, http.StatusOK, map[string]any{"data": true})
+}
+
+func (s *Server) handleNodeAPIAccess(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	node, ok := s.requireNode(w, r)
+	if !ok {
+		return
+	}
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid body"})
+		return
+	}
+	var payload struct {
+		Records []struct {
+			UserEmail  string `json:"user_email"`
+			SourceIP   string `json:"source_ip"`
+			Target     string `json:"target"`
+			TargetHost string `json:"target_host"`
+			TargetPort string `json:"target_port"`
+			Network    string `json:"network"`
+			Status     string `json:"status"`
+			Detour     string `json:"detour"`
+			OccurredAt string `json:"occurred_at"`
+		} `json:"records"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid json"})
+		return
+	}
+	records := make([]audit.AccessRecord, 0, len(payload.Records))
+	for _, row := range payload.Records {
+		recordTime := strings.TrimSpace(row.OccurredAt)
+		if recordTime == "" {
+			recordTime = timeNowString()
+		}
+		records = append(records, audit.AccessRecord{
+			Time:       recordTime,
+			UserEmail:  row.UserEmail,
+			NodeName:   node.Name,
+			SourceIP:   row.SourceIP,
+			Target:     row.Target,
+			TargetHost: row.TargetHost,
+			TargetPort: row.TargetPort,
+			Network:    row.Network,
+			Status:     row.Status,
+			Detour:     row.Detour,
+		})
+	}
+	s.auditService.AppendAccessRecords(records)
+	writeJSON(w, http.StatusOK, map[string]any{"data": true})
 }
 
 func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
@@ -803,14 +1113,17 @@ func (s *Server) handleAdminAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	overview := s.auditService.Overview()
 	_ = s.tmpl.ExecuteTemplate(w, "admin_audit.gohtml", map[string]any{
-		"Title":           "审计",
-		"CurrentAdmin":    session.Email,
-		"SidebarSection":  "audit",
-		"Now":             "now",
-		"Overview":        overview,
-		"RecentTraffic":   s.auditService.RecentTraffic(10),
-		"NodeTraffic":     s.auditService.NodeTraffic(8),
-		"RecentAuditLogs": s.auditService.List(),
+		"Title":                "审计",
+		"CurrentAdmin":         session.Email,
+		"SidebarSection":       "audit",
+		"Now":                  "now",
+		"Overview":             overview,
+		"RecentTraffic":        s.auditService.RecentTraffic(10),
+		"NodeTraffic":          s.auditService.NodeTraffic(8),
+		"RecentAccessRecords":  s.auditService.RecentAccessRecords(10),
+		"RecentOnlineSessions": s.auditService.RecentOnlineSessions(10),
+		"RecentNodeAudit":      s.auditService.RecentNodeAudit(10),
+		"RecentAuditLogs":      s.auditService.List(),
 	})
 }
 
@@ -1020,10 +1333,13 @@ func parseNodeInput(r *http.Request) (nodes.Input, error) {
 		Group:          r.FormValue("group"),
 		Region:         r.FormValue("region"),
 		Protocol:       r.FormValue("protocol"),
+		NodeType:       r.FormValue("node_type"),
 		ClassLabel:     r.FormValue("class_label"),
 		TrafficRate:    r.FormValue("traffic_rate"),
 		Host:           r.FormValue("host"),
 		Port:           port,
+		ListenIP:       r.FormValue("listen_ip"),
+		SendIP:         r.FormValue("send_ip"),
 		Security:       r.FormValue("security"),
 		Transport:      r.FormValue("transport"),
 		SNI:            r.FormValue("sni"),
@@ -1035,9 +1351,44 @@ func parseNodeInput(r *http.Request) (nodes.Input, error) {
 		Password:       r.FormValue("password"),
 		Cipher:         r.FormValue("cipher"),
 		AllowInsecure:  r.FormValue("allow_insecure") == "true",
+		AgentToken:     r.FormValue("agent_token"),
 		BandwidthLimit: r.FormValue("bandwidth_limit"),
 		Tags:           r.FormValue("tags"),
 		Description:    r.FormValue("description"),
 		Enabled:        r.FormValue("enabled") != "false",
 	}, nil
+}
+
+func (s *Server) requireNode(w http.ResponseWriter, r *http.Request) (nodes.Node, bool) {
+	token := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	if token == "" {
+		token = strings.TrimSpace(r.URL.Query().Get("token"))
+	}
+	if token == "" {
+		token = strings.TrimSpace(r.Header.Get("X-Node-Token"))
+	}
+	if token == "" {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "missing node token"})
+		return nodes.Node{}, false
+	}
+	node := s.nodeService.ByAgentToken(token)
+	if node == nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid node token"})
+		return nodes.Node{}, false
+	}
+	if !node.Enabled {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "node disabled"})
+		return nodes.Node{}, false
+	}
+	return *node, true
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func timeNowString() string {
+	return time.Now().Format("2006-01-02 15:04:05")
 }

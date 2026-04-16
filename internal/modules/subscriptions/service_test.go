@@ -32,7 +32,7 @@ func TestRenderProfileUsesDirectNodeCredentials(t *testing.T) {
 	}
 
 	v2ray := service.RenderProfile(sub.Token, "v2ray")
-	if !strings.Contains(v2ray, "vless://") && !strings.Contains(v2ray, "vmess://") {
+	if !strings.Contains(v2ray, "vmess://") {
 		t.Fatalf("expected v2ray links to include share links, got %s", v2ray)
 	}
 }
@@ -72,12 +72,12 @@ func TestLoadBackfillsMissingProfileIDs(t *testing.T) {
 		"users": map[string]any{},
 		"profiles": []map[string]any{
 			{
-				"id":           0,
-				"name":         "Clash Meta 标准",
-				"client_type":  "clash",
-				"enabled":      true,
-				"rules":        []string{"默认规则"},
-				"description":  "legacy profile",
+				"id":          0,
+				"name":        "Clash Meta 标准",
+				"client_type": "clash",
+				"enabled":     true,
+				"rules":       []string{"默认规则"},
+				"description": "legacy profile",
 			},
 		},
 	})
@@ -91,5 +91,63 @@ func TestLoadBackfillsMissingProfileIDs(t *testing.T) {
 	}
 	if profiles[0].ID == 0 {
 		t.Fatalf("expected profile id to be backfilled, got %+v", profiles[0])
+	}
+}
+
+func TestRenderClashVMessRealityIncludesRealityOpts(t *testing.T) {
+	store := storage.NewMemoryStore()
+	userService := users.NewService(store)
+	nodeService := nodes.NewService(store)
+	service := NewService(store, userService, nodeService)
+
+	node := nodeService.ByID(1)
+	if node == nil {
+		t.Fatal("expected default node to exist")
+	}
+	err := nodeService.Update(1, nodes.Input{
+		Name:           node.Name,
+		Group:          node.Group,
+		Region:         node.Region,
+		Protocol:       "vmess",
+		NodeType:       node.NodeType,
+		ClassLabel:     node.ClassLabel,
+		TrafficRate:    node.TrafficRate,
+		Host:           "192.168.33.50",
+		Port:           8443,
+		ListenIP:       node.ListenIP,
+		SendIP:         node.SendIP,
+		Security:       "reality",
+		Transport:      "tcp",
+		SNI:            "gateway.company.com",
+		Path:           node.Path,
+		HostHeader:     node.HostHeader,
+		PublicKey:      "demo-public-key",
+		ShortID:        "a1b2c3d4",
+		UUID:           node.UUID,
+		Password:       node.Password,
+		Cipher:         node.Cipher,
+		AllowInsecure:  false,
+		AgentToken:     node.AgentToken,
+		BandwidthLimit: node.BandwidthLimit,
+		Tags:           strings.Join(node.Tags, ","),
+		Description:    node.Description,
+		Enabled:        true,
+	})
+	if err != nil {
+		t.Fatalf("update node: %v", err)
+	}
+
+	user := userService.SyncIdentity("alice@company.com", "Alice", "ldap", false)
+	sub := service.EnsureUser(user.Email, "https://panel.example.com")
+
+	clash := service.RenderProfile(sub.Token, "clash")
+	if !strings.Contains(clash, "type: vmess") {
+		t.Fatalf("expected clash config to render vmess node, got %s", clash)
+	}
+	if !strings.Contains(clash, "reality-opts:") || !strings.Contains(clash, "public-key: demo-public-key") {
+		t.Fatalf("expected clash config to include vmess reality opts, got %s", clash)
+	}
+	if !strings.Contains(clash, "client-fingerprint: chrome") {
+		t.Fatalf("expected clash config to include client fingerprint, got %s", clash)
 	}
 }

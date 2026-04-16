@@ -478,42 +478,6 @@ func (s *Service) renderSingBox(sub *UserSubscription, user *users.User, nodeLis
 
 func clashProxy(node nodes.Node, user *users.User) map[string]any {
 	switch node.Protocol {
-	case "vless":
-		entry := map[string]any{
-			"name":             node.Name,
-			"type":             "vless",
-			"server":           node.Host,
-			"port":             node.Port,
-			"uuid":             user.ProxyUUID,
-			"network":          node.Transport,
-			"udp":              true,
-			"tls":              node.Security != "none",
-			"skip-cert-verify": node.AllowInsecure,
-		}
-		if node.SNI != "" {
-			entry["servername"] = node.SNI
-		}
-		if node.Transport == "ws" {
-			entry["ws-opts"] = map[string]any{
-				"path": node.Path,
-				"headers": map[string]any{
-					"Host": nonEmpty(node.HostHeader, node.SNI),
-				},
-			}
-		}
-		if node.Transport == "grpc" {
-			entry["grpc-opts"] = map[string]any{
-				"grpc-service-name": node.Path,
-			}
-		}
-		if node.Security == "reality" {
-			entry["client-fingerprint"] = "chrome"
-			entry["reality-opts"] = map[string]any{
-				"public-key": node.PublicKey,
-				"short-id":   node.ShortID,
-			}
-		}
-		return entry
 	case "vmess":
 		entry := map[string]any{
 			"name":             node.Name,
@@ -530,6 +494,13 @@ func clashProxy(node nodes.Node, user *users.User) map[string]any {
 		}
 		if node.SNI != "" {
 			entry["servername"] = node.SNI
+		}
+		if node.Security == "reality" {
+			entry["client-fingerprint"] = "chrome"
+			entry["reality-opts"] = map[string]any{
+				"public-key": node.PublicKey,
+				"short-id":   node.ShortID,
+			}
 		}
 		if node.Transport == "ws" {
 			entry["ws-opts"] = map[string]any{
@@ -593,49 +564,6 @@ func clashProxy(node nodes.Node, user *users.User) map[string]any {
 
 func singBoxOutbound(node nodes.Node, user *users.User) map[string]any {
 	switch node.Protocol {
-	case "vless":
-		entry := map[string]any{
-			"type":        "vless",
-			"tag":         node.Name,
-			"server":      node.Host,
-			"server_port": node.Port,
-			"uuid":        user.ProxyUUID,
-		}
-		if node.Security != "none" {
-			tls := map[string]any{
-				"enabled":     true,
-				"server_name": nonEmpty(node.SNI, node.Host),
-				"insecure":    node.AllowInsecure,
-				"utls": map[string]any{
-					"enabled":     true,
-					"fingerprint": "chrome",
-				},
-			}
-			if node.Security == "reality" {
-				tls["reality"] = map[string]any{
-					"enabled":    true,
-					"public_key": node.PublicKey,
-					"short_id":   node.ShortID,
-				}
-			}
-			entry["tls"] = tls
-		}
-		if node.Transport == "ws" {
-			entry["transport"] = map[string]any{
-				"type": "ws",
-				"path": node.Path,
-				"headers": map[string]any{
-					"Host": nonEmpty(node.HostHeader, node.SNI),
-				},
-			}
-		}
-		if node.Transport == "grpc" {
-			entry["transport"] = map[string]any{
-				"type":         "grpc",
-				"service_name": node.Path,
-			}
-		}
-		return entry
 	case "vmess":
 		entry := map[string]any{
 			"type":        "vmess",
@@ -646,11 +574,23 @@ func singBoxOutbound(node nodes.Node, user *users.User) map[string]any {
 			"security":    "auto",
 		}
 		if node.Security != "none" {
-			entry["tls"] = map[string]any{
+			tls := map[string]any{
 				"enabled":     true,
 				"server_name": nonEmpty(node.SNI, node.Host),
 				"insecure":    node.AllowInsecure,
 			}
+			if node.Security == "reality" {
+				tls["utls"] = map[string]any{
+					"enabled":     true,
+					"fingerprint": "chrome",
+				}
+				tls["reality"] = map[string]any{
+					"enabled":    true,
+					"public_key": node.PublicKey,
+					"short_id":   node.ShortID,
+				}
+			}
+			entry["tls"] = tls
 		}
 		if node.Transport == "ws" {
 			entry["transport"] = map[string]any{
@@ -939,30 +879,13 @@ func shareLink(node nodes.Node, user *users.User) string {
 			"tls":  node.Security,
 			"sni":  node.SNI,
 		}
+		if node.Security == "reality" {
+			payload["fp"] = "chrome"
+			payload["pbk"] = node.PublicKey
+			payload["sid"] = node.ShortID
+		}
 		raw, _ := json.Marshal(payload)
 		return "vmess://" + base64.StdEncoding.EncodeToString(raw)
-	case "vless":
-		values := url.Values{}
-		values.Set("type", node.Transport)
-		if node.Security != "none" {
-			values.Set("security", node.Security)
-		}
-		if node.SNI != "" {
-			values.Set("sni", node.SNI)
-		}
-		if node.Path != "" {
-			values.Set("path", node.Path)
-		}
-		if node.HostHeader != "" {
-			values.Set("host", node.HostHeader)
-		}
-		if node.PublicKey != "" {
-			values.Set("pbk", node.PublicKey)
-		}
-		if node.ShortID != "" {
-			values.Set("sid", node.ShortID)
-		}
-		return fmt.Sprintf("vless://%s@%s:%d?%s#%s", user.ProxyUUID, node.Host, node.Port, values.Encode(), name)
 	case "trojan":
 		values := url.Values{}
 		values.Set("security", nonEmpty(node.Security, "tls"))

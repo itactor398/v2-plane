@@ -58,10 +58,15 @@
   - 流量概览
   - 节点流量排行
   - 最近流量与审计事件
+  - 最近访问目标 / 域名审计 MVP
+  - 在线 IP 会话
+  - 节点运行事件
 - `nodes`
   - 节点列表
   - 节点参数录入
   - 节点连接配置管理
+  - 节点 API
+  - `node-agent` / `Xray` 最小联动
 - `settings`
   - LDAP 设置
   - OIDC 设置
@@ -124,6 +129,34 @@
   - 客户端模板
   - 分流规则
 
+当前节点联动模式：
+
+- 控制平面提供节点 API：
+  - `/api/node/config`
+  - `/api/node/users`
+  - `/api/node/heartbeat`
+  - `/api/node/traffic`
+  - `/api/node/online`
+  - `/api/node/online-ips`
+  - `/api/node/audit`
+  - `/api/node/access`
+- `node-agent` 拉取节点配置和用户列表
+- `node-agent` 生成本地 `Xray` 配置并拉起 / 重载 `Xray`
+- `node-agent` 通过 `Xray Stats API` 回传：
+  - 用户流量
+  - 在线用户数
+  - 在线 IP 会话
+  - 运行时事件
+- `node-agent` 通过本地 `Xray access.log` 增量回传：
+  - 最近访问目标
+  - 域名访问记录
+
+当前还没有做的节点审计：
+
+- 目标 IP 访问明细
+- 完整访问日志检索
+  - 更完整的域名统计聚合
+
 ## 运行
 
 ```bash
@@ -164,6 +197,21 @@ bash demo/run.sh
 cd /opt/v2/v2-plane
 make verify-auth
 ```
+
+节点联动本地验证：
+
+```bash
+cd /opt/v2/v2-plane
+make nodeagent-once
+```
+
+说明：
+
+- 需要本机可用的 `xray` 二进制
+- `tls` / `reality` 节点需要本地证书或私钥参数
+- `V2_PLAN_XRAY_API_ADDRESS` 可指向真实 `Xray Stats API`
+- `V2_PLAN_XRAY_ACCESS_LOG` 默认为 `./data/node-agent/access.log`
+- `V2_PLAN_XRAY_ACCESS_CURSOR` 用于记录已上报的 access log 偏移，避免重复上报
 
 ## 构建
 

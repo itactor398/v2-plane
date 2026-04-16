@@ -224,6 +224,107 @@
         </section>
       </section>
     </section>
+
+    <section class="grid" style="margin-top:16px;">
+      <section class="card">
+        <div class="card-head">
+          <h2>最近访问目标</h2>
+          <p>基于 `Xray` access log 聚合的最近访问目标，优先用于域名审计。</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>用户</th>
+                <th>节点</th>
+                <th>来源 IP</th>
+                <th>目标 Host</th>
+                <th>端口</th>
+                <th>状态</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{ range .RecentAccessRecords }}
+              <tr>
+                <td>{{ .Time }}</td>
+                <td>{{ .UserEmail }}</td>
+                <td>{{ .NodeName }}</td>
+                <td>{{ .SourceIP }}</td>
+                <td>{{ if .TargetHost }}{{ .TargetHost }}{{ else }}{{ .Target }}{{ end }}</td>
+                <td>{{ .TargetPort }}</td>
+                <td><span class="badge">{{ .Status }}</span></td>
+              </tr>
+              {{ end }}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>在线 IP 会话</h2>
+          <p>节点通过 `node-agent` 上报的最近在线用户 IP 记录。</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>用户</th>
+                <th>节点</th>
+                <th>来源 IP</th>
+                <th>最后活跃</th>
+                <th>地区</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{ range .RecentOnlineSessions }}
+              <tr>
+                <td>{{ .Time }}</td>
+                <td>{{ .UserEmail }}</td>
+                <td>{{ .NodeName }}</td>
+                <td>{{ .SourceIP }}</td>
+                <td>{{ .LastSeenAt }}</td>
+                <td>{{ .Location }}</td>
+              </tr>
+              {{ end }}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>节点运行事件</h2>
+          <p>展示节点运行时上报的启动、重载等事件。</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>节点</th>
+                <th>级别</th>
+                <th>事件</th>
+                <th>说明</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{ range .RecentNodeAudit }}
+              <tr>
+                <td>{{ .Time }}</td>
+                <td>{{ .NodeName }}</td>
+                <td>{{ .Level }}</td>
+                <td>{{ .EventType }}</td>
+                <td>{{ .Message }}</td>
+              </tr>
+              {{ end }}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
   </main>
 </body>
 </html>

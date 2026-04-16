@@ -302,7 +302,7 @@ func (s *Service) loginDirectory(identity directoryIdentity, provider string) (L
 	}
 	decision := s.permissions.Evaluate(identity.toPermissionIdentity())
 	if !decision.Allowed {
-		return LoginResult{}, fmt.Errorf(decision.Reason)
+		return LoginResult{}, fmt.Errorf("%s", decision.Reason)
 	}
 
 	user := s.users.SyncIdentity(identity.Email, identity.UserName, provider, decision.IsAdmin)
