@@ -19,14 +19,15 @@ import (
 )
 
 type ClientProfile struct {
-	ID             int64    `json:"id"`
-	Name           string   `json:"name"`
-	ClientType     string   `json:"client_type"`
-	Enabled        bool     `json:"enabled"`
-	Rules          []string `json:"rules"`
-	ProxyGroupsRaw string   `json:"proxy_groups_raw"`
-	RulesRaw       string   `json:"rules_raw"`
-	Description    string   `json:"description"`
+	ID              int64    `json:"id"`
+	Name            string   `json:"name"`
+	ClientType      string   `json:"client_type"`
+	Enabled         bool     `json:"enabled"`
+	AssignedNodeIDs []int64  `json:"assigned_node_ids"`
+	Rules           []string `json:"rules"`
+	ProxyGroupsRaw  string   `json:"proxy_groups_raw"`
+	RulesRaw        string   `json:"rules_raw"`
+	Description     string   `json:"description"`
 }
 
 type UserSubscription struct {
@@ -104,7 +105,7 @@ func (s *Service) ListProfiles() []ClientProfile {
 	return out
 }
 
-func (s *Service) CreateProfile(name, clientType, description string, rules []string, proxyGroupsRaw, rulesRaw string) error {
+func (s *Service) CreateProfile(name, clientType, description string, rules []string, proxyGroupsRaw, rulesRaw string, assignedNodeIDs []int64, enabled bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -113,11 +114,12 @@ func (s *Service) CreateProfile(name, clientType, description string, rules []st
 	description = strings.TrimSpace(description)
 	proxyGroupsRaw = normalizeProfileYAML(proxyGroupsRaw)
 	rulesRaw = normalizeProfileYAML(rulesRaw)
+	assignedNodeIDs = normalizeAssignedNodeIDs(assignedNodeIDs, s.nodeService.List())
 	if name == "" || clientType == "" || len(rules) == 0 {
 		return fmt.Errorf("模板名称、客户端类型和规则不能为空")
 	}
 	if clientType == "clash" {
-		if _, err := parseProxyGroupsRaw(proxyGroupsRaw, s.nodeService.Enabled()); err != nil {
+		if _, err := parseProxyGroupsRaw(proxyGroupsRaw, s.filterNodesForAssignment(s.nodeService.Enabled(), assignedNodeIDs)); err != nil {
 			return err
 		}
 		if _, err := parseRulesRaw(rulesRaw); err != nil {
@@ -126,20 +128,21 @@ func (s *Service) CreateProfile(name, clientType, description string, rules []st
 	}
 
 	s.profiles = append(s.profiles, ClientProfile{
-		ID:             s.nextID,
-		Name:           name,
-		ClientType:     clientType,
-		Enabled:        true,
-		Rules:          rules,
-		ProxyGroupsRaw: proxyGroupsRaw,
-		RulesRaw:       rulesRaw,
-		Description:    description,
+		ID:              s.nextID,
+		Name:            name,
+		ClientType:      clientType,
+		Enabled:         enabled,
+		AssignedNodeIDs: assignedNodeIDs,
+		Rules:           rules,
+		ProxyGroupsRaw:  proxyGroupsRaw,
+		RulesRaw:        rulesRaw,
+		Description:     description,
 	})
 	s.nextID++
 	return s.saveLocked()
 }
 
-func (s *Service) UpdateProfile(id int64, name, clientType, description string, rules []string, proxyGroupsRaw, rulesRaw string, enabled bool) error {
+func (s *Service) UpdateProfile(id int64, name, clientType, description string, rules []string, proxyGroupsRaw, rulesRaw string, assignedNodeIDs []int64, enabled bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -148,11 +151,12 @@ func (s *Service) UpdateProfile(id int64, name, clientType, description string, 
 	description = strings.TrimSpace(description)
 	proxyGroupsRaw = normalizeProfileYAML(proxyGroupsRaw)
 	rulesRaw = normalizeProfileYAML(rulesRaw)
+	assignedNodeIDs = normalizeAssignedNodeIDs(assignedNodeIDs, s.nodeService.List())
 	if name == "" || clientType == "" || len(rules) == 0 {
 		return fmt.Errorf("模板名称、客户端类型和规则不能为空")
 	}
 	if clientType == "clash" {
-		if _, err := parseProxyGroupsRaw(proxyGroupsRaw, s.nodeService.Enabled()); err != nil {
+		if _, err := parseProxyGroupsRaw(proxyGroupsRaw, s.filterNodesForAssignment(s.nodeService.Enabled(), assignedNodeIDs)); err != nil {
 			return err
 		}
 		if _, err := parseRulesRaw(rulesRaw); err != nil {
@@ -168,6 +172,7 @@ func (s *Service) UpdateProfile(id int64, name, clientType, description string, 
 			s.profiles[i].Rules = rules
 			s.profiles[i].ProxyGroupsRaw = proxyGroupsRaw
 			s.profiles[i].RulesRaw = rulesRaw
+			s.profiles[i].AssignedNodeIDs = assignedNodeIDs
 			s.profiles[i].Enabled = enabled
 			return s.saveLocked()
 		}
@@ -233,11 +238,12 @@ func (s *Service) RenderProfile(token, clientType string) string {
 	if user == nil {
 		return "user not found\n"
 	}
+	profile := s.profileFor(clientType)
 	nodeList := s.nodeService.Enabled()
+	nodeList = s.filterNodesForProfile(profile, nodeList)
 	if len(nodeList) == 0 {
 		return "no enabled nodes\n"
 	}
-	profile := s.profileFor(clientType)
 	now := time.Now().Format(time.RFC3339)
 
 	switch clientType {
@@ -292,6 +298,11 @@ func (s *Service) load() error {
 		if s.profiles[i].ID >= s.nextID {
 			s.nextID = s.profiles[i].ID + 1
 		}
+		normalizedNodeIDs := normalizeAssignedNodeIDs(s.profiles[i].AssignedNodeIDs, s.nodeService.List())
+		if len(normalizedNodeIDs) != len(s.profiles[i].AssignedNodeIDs) {
+			s.profiles[i].AssignedNodeIDs = normalizedNodeIDs
+			changed = true
+		}
 	}
 	if changed {
 		_ = s.saveLocked()
@@ -332,6 +343,59 @@ func (s *Service) profileFor(clientType string) *ClientProfile {
 		}
 	}
 	return nil
+}
+
+func (s *Service) filterNodesForProfile(profile *ClientProfile, nodeList []nodes.Node) []nodes.Node {
+	if profile == nil || len(profile.AssignedNodeIDs) == 0 {
+		return nodeList
+	}
+	return s.filterNodesForAssignment(nodeList, profile.AssignedNodeIDs)
+}
+
+func (s *Service) filterNodesForAssignment(nodeList []nodes.Node, assignedNodeIDs []int64) []nodes.Node {
+	if len(assignedNodeIDs) == 0 {
+		return nodeList
+	}
+	allowed := make(map[int64]struct{}, len(assignedNodeIDs))
+	for _, id := range assignedNodeIDs {
+		allowed[id] = struct{}{}
+	}
+	out := make([]nodes.Node, 0, len(nodeList))
+	for _, node := range nodeList {
+		if _, ok := allowed[node.ID]; ok {
+			out = append(out, node)
+		}
+	}
+	return out
+}
+
+func normalizeAssignedNodeIDs(nodeIDs []int64, available []nodes.Node) []int64 {
+	if len(nodeIDs) == 0 {
+		return nil
+	}
+	availableIDs := make(map[int64]struct{}, len(available))
+	for _, node := range available {
+		availableIDs[node.ID] = struct{}{}
+	}
+	seen := map[int64]struct{}{}
+	out := make([]int64, 0, len(nodeIDs))
+	for _, id := range nodeIDs {
+		if id <= 0 {
+			continue
+		}
+		if _, ok := availableIDs[id]; !ok {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func (s *Service) renderUniversal(sub *UserSubscription, user *users.User, nodeList []nodes.Node, profile *ClientProfile, generatedAt string) string {

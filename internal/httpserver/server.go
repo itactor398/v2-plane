@@ -40,6 +40,13 @@ type Server struct {
 func New(cfgManager *config.Manager, authService *auth.Service, userService *users.Service, permService *permissions.Service, nodeService *nodes.Service, subService *subscriptions.Service, auditService *audit.Service) http.Handler {
 	tmpl := template.Must(template.New("").Funcs(template.FuncMap{
 		"join": strings.Join,
+		"joinInt64CSV": func(items []int64) string {
+			parts := make([]string, 0, len(items))
+			for _, item := range items {
+				parts = append(parts, strconv.FormatInt(item, 10))
+			}
+			return strings.Join(parts, ",")
+		},
 		"add":  func(a, b int) int { return a + b },
 		"mul":  func(a, b int) int { return a * b },
 		"sumf": func(a, b float64) float64 { return a + b },
@@ -1044,9 +1051,10 @@ func (s *Server) handleAdminSubscriptions(w http.ResponseWriter, r *http.Request
 		"CurrentAdmin":      session.Email,
 		"SidebarSection":    "subscriptions",
 		"Now":               "now",
+		"Nodes":             s.nodeService.List(),
 		"Profiles":          profiles,
 		"SelectedProfile":   selectedProfile,
-		"UserSubscriptions": userSubs,
+		"AddressRuleHint":   "http://ip/sub/{token}/{client}",
 		"SampleAddress":     baseURL(r) + "/sub/{token}/{client}",
 		"TotalProfiles":     len(profiles),
 		"EnabledProfiles":   enabledProfiles,
@@ -1066,6 +1074,8 @@ func (s *Server) handleSubscriptionProfileCreate(w http.ResponseWriter, r *http.
 		return
 	}
 	rules := splitLines(r.FormValue("rules"))
+	assignedNodeIDs := parseSelectedNodeIDs(r)
+	enabled := r.FormValue("enabled") != "false"
 	if err := s.subService.CreateProfile(
 		r.FormValue("name"),
 		r.FormValue("client_type"),
@@ -1073,6 +1083,8 @@ func (s *Server) handleSubscriptionProfileCreate(w http.ResponseWriter, r *http.
 		rules,
 		r.FormValue("proxy_groups_raw"),
 		r.FormValue("rules_raw"),
+		assignedNodeIDs,
+		enabled,
 	); err != nil {
 		s.auditService.Append("subscription.profile.create", "error", fmt.Sprintf("%s failed to create subscription profile: %s", session.Email, err.Error()))
 		redirectSubscriptions(w, r, 0, "", err.Error())
@@ -1093,6 +1105,7 @@ func (s *Server) handleSubscriptionProfileUpdate(w http.ResponseWriter, r *http.
 	}
 	id, _ := strconv.ParseInt(r.FormValue("profile_id"), 10, 64)
 	rules := splitLines(r.FormValue("rules"))
+	assignedNodeIDs := parseSelectedNodeIDs(r)
 	enabled := r.FormValue("enabled") == "true"
 	if err := s.subService.UpdateProfile(
 		id,
@@ -1102,6 +1115,7 @@ func (s *Server) handleSubscriptionProfileUpdate(w http.ResponseWriter, r *http.
 		rules,
 		r.FormValue("proxy_groups_raw"),
 		r.FormValue("rules_raw"),
+		assignedNodeIDs,
 		enabled,
 	); err != nil {
 		s.auditService.Append("subscription.profile.update", "error", fmt.Sprintf("%s failed to update subscription profile %d: %s", session.Email, id, err.Error()))
@@ -1285,6 +1299,28 @@ func splitLines(value string) []string {
 		if line != "" {
 			out = append(out, line)
 		}
+	}
+	return out
+}
+
+func parseSelectedNodeIDs(r *http.Request) []int64 {
+	_ = r.ParseForm()
+	rawValues := r.Form["node_ids"]
+	if len(rawValues) == 0 {
+		return nil
+	}
+	out := make([]int64, 0, len(rawValues))
+	seen := map[int64]struct{}{}
+	for _, raw := range rawValues {
+		id, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+		if err != nil || id <= 0 {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
 	}
 	return out
 }

@@ -41,6 +41,12 @@
     .stat { padding:18px 20px; border-radius:20px; background:#fff; border:1px solid var(--line); box-shadow:var(--shadow); }
     .stat span { display:block; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; margin-bottom:8px; }
     .stat strong { display:block; font-size:26px; letter-spacing:-.04em; }
+    .stat strong.compact {
+      font-size:16px;
+      letter-spacing:-.01em;
+      line-height:1.4;
+      word-break:break-all;
+    }
     .layout { display:grid; gap:16px; }
     .card { background:var(--panel); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow); overflow:hidden; }
     .card-head { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:18px 20px; border-bottom:1px solid var(--line); }
@@ -94,6 +100,48 @@
     .inline-actions button {
       min-height:34px; padding:0 12px; border-radius:10px; border:1px solid var(--line); background:#fff; color:var(--ink); font-size:13px; font-weight:700; cursor:pointer;
     }
+    .node-picker {
+      display:grid;
+      gap:10px;
+      padding:14px;
+      border:1px solid var(--line);
+      border-radius:14px;
+      background:rgba(17,24,39,.02);
+    }
+    .node-picker-hint {
+      color:var(--muted);
+      font-size:13px;
+      line-height:1.6;
+    }
+    .node-grid {
+      display:grid;
+      grid-template-columns:repeat(2,minmax(0,1fr));
+      gap:10px;
+    }
+    .node-option {
+      display:grid;
+      gap:6px;
+      padding:12px;
+      border:1px solid var(--line);
+      border-radius:12px;
+      background:#fff;
+    }
+    .node-option-head {
+      display:flex;
+      align-items:flex-start;
+      gap:10px;
+    }
+    .node-option-head input {
+      margin-top:3px;
+    }
+    .node-option strong {
+      font-size:14px;
+    }
+    .node-option span {
+      color:var(--muted);
+      font-size:12px;
+      line-height:1.5;
+    }
     .dialog-actions { display:flex; justify-content:flex-end; gap:10px; padding:0 20px 20px; }
     @media (max-width: 1080px) {
       .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
@@ -105,6 +153,7 @@
       .stats { grid-template-columns:1fr; }
       .dialog { width:100%; }
       .form { grid-template-columns:1fr; }
+      .node-grid { grid-template-columns:1fr; }
       .card { overflow-x:auto; }
       table { min-width:920px; }
     }
@@ -159,7 +208,7 @@
       </div>
       <div class="stat">
         <span>地址规则</span>
-        <strong>{{ .SampleAddress }}</strong>
+        <strong class="compact">{{ .AddressRuleHint }}</strong>
       </div>
     </section>
 
@@ -188,6 +237,7 @@
               <th>名称</th>
               <th>客户端类型</th>
               <th>状态</th>
+              <th>节点分配</th>
               <th>规则</th>
               <th>说明</th>
               <th>操作</th>
@@ -199,6 +249,7 @@
               <td>{{ .Name }}</td>
               <td><span class="badge badge-soft">{{ .ClientType }}</span></td>
               <td>{{ if .Enabled }}<span class="badge badge-ok">已启用</span>{{ else }}<span class="badge badge-off">已停用</span>{{ end }}</td>
+              <td>{{ if .AssignedNodeIDs }}指定 {{ len .AssignedNodeIDs }} 个节点{{ else }}全部启用节点{{ end }}</td>
               <td>{{ join .Rules " / " }}</td>
               <td>{{ .Description }}</td>
               <td>
@@ -214,6 +265,7 @@
                     data-rules="{{ range $i, $v := .Rules }}{{ if $i }}&#10;{{ end }}{{ $v }}{{ end }}"
                     data-proxy-groups-raw="{{ .ProxyGroupsRaw }}"
                     data-rules-raw="{{ .RulesRaw }}"
+                    data-assigned-node-ids="{{ joinInt64CSV .AssignedNodeIDs }}"
                   >编辑</button>
                   <form method="post" action="/admin/subscriptions/delete" onsubmit="return confirm('确认删除该模板？');">
                     <input type="hidden" name="profile_id" value="{{ .ID }}">
@@ -227,38 +279,6 @@
         </table>
       </section>
 
-      <section class="card">
-        <div class="card-head">
-          <div>
-            <h2>用户订阅清单</h2>
-            <p>展示当前用户已经生成的订阅地址。</p>
-          </div>
-        </div>
-        <table>
-          <thead>
-            <tr>
-              <th>用户邮箱</th>
-              <th>Token</th>
-              <th>通用订阅</th>
-              <th>Clash</th>
-              <th>SingBox</th>
-              <th>V2Ray</th>
-            </tr>
-          </thead>
-          <tbody>
-            {{ range .UserSubscriptions }}
-            <tr>
-              <td>{{ .Email }}</td>
-              <td><span class="token">{{ .Token }}</span></td>
-              <td><span class="token">{{ index .URLs "universal" }}</span></td>
-              <td><span class="token">{{ index .URLs "clash" }}</span></td>
-              <td><span class="token">{{ index .URLs "singbox" }}</span></td>
-              <td><span class="token">{{ index .URLs "v2ray" }}</span></td>
-            </tr>
-            {{ end }}
-          </tbody>
-        </table>
-      </section>
     </section>
   </main>
 
@@ -308,6 +328,26 @@
             <div class="field" style="grid-column:1 / -1;">
               <label>Rules（Clash）</label>
               <textarea name="rules_raw" placeholder="支持直接粘贴 rules 片段；按 YAML 列表格式编写"></textarea>
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>节点分配</label>
+              <div class="node-picker">
+                <div class="node-picker-hint">未勾选任何节点时，默认使用全部启用节点；勾选后，该客户端模板只会下发选中的节点。</div>
+                <div class="node-grid">
+                  {{ range .Nodes }}
+                  <label class="node-option">
+                    <div class="node-option-head">
+                      <input type="checkbox" name="node_ids" value="{{ .ID }}">
+                      <div>
+                        <strong>{{ .Name }}</strong>
+                        <span>{{ .Region }} / {{ .Protocol }} / {{ .Security }} / {{ .Transport }}</span>
+                      </div>
+                    </div>
+                    <span>{{ .Host }}:{{ .Port }}</span>
+                  </label>
+                  {{ end }}
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -366,6 +406,26 @@
             <div class="field" style="grid-column:1 / -1;">
               <label>Rules（Clash）</label>
               <textarea name="rules_raw" id="edit-profile-rules-raw" placeholder="支持直接粘贴 rules 片段；按 YAML 列表格式编写"></textarea>
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>节点分配</label>
+              <div class="node-picker">
+                <div class="node-picker-hint">未勾选任何节点时，默认使用全部启用节点；勾选后，该客户端模板只会下发选中的节点。</div>
+                <div class="node-grid">
+                  {{ range .Nodes }}
+                  <label class="node-option">
+                    <div class="node-option-head">
+                      <input type="checkbox" name="node_ids" value="{{ .ID }}" class="edit-profile-node-id">
+                      <div>
+                        <strong>{{ .Name }}</strong>
+                        <span>{{ .Region }} / {{ .Protocol }} / {{ .Security }} / {{ .Transport }}</span>
+                      </div>
+                    </div>
+                    <span>{{ .Host }}:{{ .Port }}</span>
+                  </label>
+                  {{ end }}
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -493,6 +553,10 @@
         document.getElementById('edit-profile-rules').value = button.dataset.rules;
         document.getElementById('edit-profile-proxy-groups').value = button.dataset.proxyGroupsRaw;
         document.getElementById('edit-profile-rules-raw').value = button.dataset.rulesRaw;
+        const assignedNodeIDs = new Set((button.dataset.assignedNodeIds || '').split(',').filter(Boolean));
+        document.querySelectorAll('.edit-profile-node-id').forEach((input) => {
+          input.checked = assignedNodeIDs.has(input.value);
+        });
         openModal(editProfileModal);
       });
     });

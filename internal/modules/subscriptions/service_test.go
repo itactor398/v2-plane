@@ -50,6 +50,8 @@ func TestCreateProfileSupportsCustomClashRules(t *testing.T) {
 		[]string{"自定义规则"},
 		"- name: 👉节点选择\n  type: select\n  proxies:\n    - '{{ALL_NODES}}'\n    - DIRECT\n",
 		"- MATCH,👉节点选择\n",
+		nil,
+		true,
 	)
 	if err != nil {
 		t.Fatalf("expected create profile to succeed, got %v", err)
@@ -149,5 +151,46 @@ func TestRenderClashVMessRealityIncludesRealityOpts(t *testing.T) {
 	}
 	if !strings.Contains(clash, "client-fingerprint: chrome") {
 		t.Fatalf("expected clash config to include client fingerprint, got %s", clash)
+	}
+}
+
+func TestRenderProfileUsesAssignedNodesWhenConfigured(t *testing.T) {
+	store := storage.NewMemoryStore()
+	userService := users.NewService(store)
+	nodeService := nodes.NewService(store)
+	service := NewService(store, userService, nodeService)
+
+	if err := service.UpdateProfile(1, "Clash Meta 标准", "clash", "只分配香港节点", []string{"默认规则"}, "", "", []int64{2}, true); err != nil {
+		t.Fatalf("update profile: %v", err)
+	}
+
+	user := userService.SyncIdentity("alice@company.com", "Alice", "ldap", false)
+	sub := service.EnsureUser(user.Email, "https://panel.example.com")
+
+	clash := service.RenderProfile(sub.Token, "clash")
+	if !strings.Contains(clash, "hk-02.edge.company.com") {
+		t.Fatalf("expected assigned hk node to be present, got %s", clash)
+	}
+	if strings.Contains(clash, "sh-01.edge.company.com") {
+		t.Fatalf("expected unassigned sh node to be excluded, got %s", clash)
+	}
+}
+
+func TestRenderProfileFallsBackToAllEnabledNodesWhenAssignmentEmpty(t *testing.T) {
+	store := storage.NewMemoryStore()
+	userService := users.NewService(store)
+	nodeService := nodes.NewService(store)
+	service := NewService(store, userService, nodeService)
+
+	if err := service.UpdateProfile(1, "Clash Meta 标准", "clash", "默认全部节点", []string{"默认规则"}, "", "", nil, true); err != nil {
+		t.Fatalf("update profile: %v", err)
+	}
+
+	user := userService.SyncIdentity("alice@company.com", "Alice", "ldap", false)
+	sub := service.EnsureUser(user.Email, "https://panel.example.com")
+
+	clash := service.RenderProfile(sub.Token, "clash")
+	if !strings.Contains(clash, "sh-01.edge.company.com") || !strings.Contains(clash, "hk-02.edge.company.com") {
+		t.Fatalf("expected empty assignment to keep all enabled nodes, got %s", clash)
 	}
 }
