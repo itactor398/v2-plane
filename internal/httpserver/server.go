@@ -103,6 +103,7 @@ func New(cfgManager *config.Manager, authService *auth.Service, userService *use
 	mux.HandleFunc("/admin/nodes", s.handleAdminNodes)
 	mux.HandleFunc("/admin/nodes/create", s.handleNodeCreate)
 	mux.HandleFunc("/admin/nodes/update", s.handleNodeUpdate)
+	mux.HandleFunc("/admin/nodes/rotate-token", s.handleNodeRotateToken)
 	mux.HandleFunc("/admin/nodes/delete", s.handleNodeDelete)
 	mux.HandleFunc("/admin/subscriptions", s.handleAdminSubscriptions)
 	mux.HandleFunc("/admin/subscriptions/create", s.handleSubscriptionProfileCreate)
@@ -1027,6 +1028,26 @@ func (s *Server) handleNodeDelete(w http.ResponseWriter, r *http.Request) {
 	redirectNodes(w, r, 0, "节点已删除", "")
 }
 
+func (s *Server) handleNodeRotateToken(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	session, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	id, _ := strconv.ParseInt(r.FormValue("node_id"), 10, 64)
+	token, err := s.nodeService.RegenerateAgentToken(id)
+	if err != nil {
+		s.auditService.Append("node.rotate_token", "error", fmt.Sprintf("%s failed to rotate node token %d: %s", session.Email, id, err.Error()))
+		redirectNodes(w, r, id, "", err.Error())
+		return
+	}
+	s.auditService.Append("node.rotate_token", "success", fmt.Sprintf("%s rotated node token %d", session.Email, id))
+	redirectNodes(w, r, id, "AgentToken 已重置："+token, "")
+}
+
 func (s *Server) handleAdminSubscriptions(w http.ResponseWriter, r *http.Request) {
 	session, ok := s.requireAdmin(w, r)
 	if !ok {
@@ -1047,20 +1068,20 @@ func (s *Server) handleAdminSubscriptions(w http.ResponseWriter, r *http.Request
 		}
 	}
 	_ = s.tmpl.ExecuteTemplate(w, "admin_subscriptions.gohtml", map[string]any{
-		"Title":             "订阅",
-		"CurrentAdmin":      session.Email,
-		"SidebarSection":    "subscriptions",
-		"Now":               "now",
-		"Nodes":             s.nodeService.List(),
-		"Profiles":          profiles,
-		"SelectedProfile":   selectedProfile,
-		"AddressRuleHint":   "http://ip/sub/{token}/{client}",
-		"SampleAddress":     baseURL(r) + "/sub/{token}/{client}",
-		"TotalProfiles":     len(profiles),
-		"EnabledProfiles":   enabledProfiles,
-		"TotalUsers":        len(userSubs),
-		"Notice":            strings.TrimSpace(r.URL.Query().Get("notice")),
-		"Error":             strings.TrimSpace(r.URL.Query().Get("error")),
+		"Title":           "订阅",
+		"CurrentAdmin":    session.Email,
+		"SidebarSection":  "subscriptions",
+		"Now":             "now",
+		"Nodes":           s.nodeService.List(),
+		"Profiles":        profiles,
+		"SelectedProfile": selectedProfile,
+		"AddressRuleHint": "http://ip/sub/{token}/{client}",
+		"SampleAddress":   baseURL(r) + "/sub/{token}/{client}",
+		"TotalProfiles":   len(profiles),
+		"EnabledProfiles": enabledProfiles,
+		"TotalUsers":      len(userSubs),
+		"Notice":          strings.TrimSpace(r.URL.Query().Get("notice")),
+		"Error":           strings.TrimSpace(r.URL.Query().Get("error")),
 	})
 }
 

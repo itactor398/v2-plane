@@ -12,6 +12,8 @@ import (
 	"v2-plane/internal/storage"
 )
 
+const defaultAgentTokenLength = 64
+
 type Node struct {
 	ID             int64    `json:"id"`
 	Name           string   `json:"name"`
@@ -110,7 +112,7 @@ func NewService(store storage.Store) *Service {
 				ShortID:        "a1b2c3d4",
 				UUID:           "9b2cbdb1-6d6a-4f77-b6cc-2f8879360c01",
 				AllowInsecure:  false,
-				AgentToken:     randomToken(32),
+				AgentToken:     randomToken(defaultAgentTokenLength),
 				LastCheckAt:    time.Now().Add(-20 * time.Second).Format(time.RFC3339),
 				LastPushAt:     time.Now().Add(-45 * time.Second).Format(time.RFC3339),
 				Online:         true,
@@ -141,7 +143,7 @@ func NewService(store storage.Store) *Service {
 				HostHeader:     "cdn.company.com",
 				Password:       "trojan-demo-password",
 				AllowInsecure:  false,
-				AgentToken:     randomToken(32),
+				AgentToken:     randomToken(defaultAgentTokenLength),
 				LastCheckAt:    time.Now().Add(-35 * time.Second).Format(time.RFC3339),
 				LastPushAt:     time.Now().Add(-1 * time.Minute).Format(time.RFC3339),
 				Online:         true,
@@ -170,7 +172,7 @@ func NewService(store storage.Store) *Service {
 				SNI:            "anycast.company.com",
 				Password:       "hy2-demo-password",
 				AllowInsecure:  false,
-				AgentToken:     randomToken(32),
+				AgentToken:     randomToken(defaultAgentTokenLength),
 				LastCheckAt:    "",
 				LastPushAt:     "",
 				Online:         false,
@@ -272,7 +274,7 @@ func (s *Service) Update(id int64, input Input) error {
 		if err != nil {
 			return err
 		}
-		node.AgentToken = keepOrDefault(input.AgentToken, s.nodes[i].AgentToken, randomToken(32))
+		node.AgentToken = keepOrDefault(input.AgentToken, s.nodes[i].AgentToken, randomToken(defaultAgentTokenLength))
 		node.Online = s.nodes[i].Online
 		node.OnlineUsers = s.nodes[i].OnlineUsers
 		node.BandwidthUsed = s.nodes[i].BandwidthUsed
@@ -282,6 +284,22 @@ func (s *Service) Update(id int64, input Input) error {
 		return s.saveLocked()
 	}
 	return fmt.Errorf("节点不存在")
+}
+
+func (s *Service) RegenerateAgentToken(id int64) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.nodes {
+		if s.nodes[i].ID != id {
+			continue
+		}
+		s.nodes[i].AgentToken = randomToken(defaultAgentTokenLength)
+		if err := s.saveLocked(); err != nil {
+			return "", err
+		}
+		return s.nodes[i].AgentToken, nil
+	}
+	return "", fmt.Errorf("节点不存在")
 }
 
 func (s *Service) Delete(id int64) error {
@@ -319,7 +337,7 @@ func (s *Service) load() error {
 			changed = true
 		}
 		if strings.TrimSpace(s.nodes[i].AgentToken) == "" {
-			s.nodes[i].AgentToken = randomToken(32)
+			s.nodes[i].AgentToken = randomToken(defaultAgentTokenLength)
 			changed = true
 		}
 		if strings.TrimSpace(s.nodes[i].ListenIP) == "" {
@@ -400,7 +418,7 @@ func buildNode(id int64, input Input) (Node, error) {
 		Password:       strings.TrimSpace(input.Password),
 		Cipher:         strings.TrimSpace(input.Cipher),
 		AllowInsecure:  input.AllowInsecure,
-		AgentToken:     nonEmpty(strings.TrimSpace(input.AgentToken), randomToken(32)),
+		AgentToken:     nonEmpty(strings.TrimSpace(input.AgentToken), randomToken(defaultAgentTokenLength)),
 		Online:         false,
 		OnlineUsers:    0,
 		BandwidthUsed:  "0 GB",

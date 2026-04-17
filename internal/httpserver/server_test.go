@@ -118,6 +118,8 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 		t.Fatalf("expected nodes page 200, got %d", nodesPage.Code)
 	}
 	assertBodyContains(t, nodesPage, "节点管理")
+	assertBodyContains(t, nodesPage, "AgentToken")
+	assertBodyContains(t, nodesPage, "重置Token")
 
 	createNode := performRequest(t, handler, http.MethodPost, "/admin/nodes/create", url.Values{
 		"name":            {"Smoke HK Edge"},

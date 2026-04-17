@@ -60,18 +60,19 @@
     }
     .card-head a.primary, .dialog-actions .primary { background:#111827; border-color:#111827; color:#fff; }
     table { width:100%; border-collapse:collapse; }
-    th, td { padding:14px 16px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; font-size:14px; }
+    th, td { padding:14px 16px; border-bottom:1px solid var(--line); text-align:left; vertical-align:middle; font-size:14px; white-space:nowrap; }
     th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; background:#fbfcfd; }
     tr:last-child td { border-bottom:0; }
     .badge { display:inline-flex; padding:5px 8px; border-radius:999px; font-size:12px; font-weight:700; }
     .badge-ok { color:var(--ok); background:rgba(4,120,87,.1); }
     .badge-off { color:var(--danger); background:rgba(180,35,24,.1); }
     .badge-soft { color:var(--blue); background:rgba(29,78,216,.08); }
-    .tag-list { display:flex; flex-wrap:wrap; gap:6px; }
+    .tag-list { display:flex; flex-wrap:nowrap; gap:6px; }
     .tag { display:inline-flex; padding:5px 8px; border-radius:10px; background:rgba(17,24,39,.06); color:var(--muted); font-size:12px; font-weight:700; }
-    .actions { display:flex; flex-wrap:wrap; gap:8px; }
+    .actions { display:flex; flex-wrap:nowrap; gap:8px; align-items:center; }
     .actions form { margin:0; }
     .actions .delete { color:var(--danger); border-color:rgba(180,35,24,.25); background:rgba(180,35,24,.06); }
+    .actions .warn { color:var(--warn); border-color:rgba(181,71,8,.25); background:rgba(181,71,8,.06); }
     .modal {
       position:fixed; inset:0; display:none; align-items:center; justify-content:center;
       background:rgba(15,23,42,.28); padding:24px; z-index:30;
@@ -188,6 +189,7 @@
             <td><div class="tag-list">{{ range .Tags }}<span class="tag">{{ . }}</span>{{ end }}</div></td>
             <td>
               <div class="actions">
+                <button type="button" class="copy-token" data-token="{{ .AgentToken }}">复制Token</button>
                 <button
                   type="button"
                   class="edit-node"
@@ -214,8 +216,13 @@
                   data-bandwidth-limit="{{ .BandwidthLimit }}"
                   data-tags="{{ join .Tags "," }}"
                   data-description="{{ .Description }}"
+                  data-agent-token="{{ .AgentToken }}"
                   data-enabled="{{ if .Enabled }}true{{ else }}false{{ end }}"
                 >编辑</button>
+                <form method="post" action="/admin/nodes/rotate-token" onsubmit="return confirm('确认重置该节点的 AgentToken？重置后 node-agent 需要同步更新 token。');">
+                  <input type="hidden" name="node_id" value="{{ .ID }}">
+                  <button class="warn" type="submit">重置Token</button>
+                </form>
                 <form method="post" action="/admin/nodes/delete" onsubmit="return confirm('确认删除该节点？');">
                   <input type="hidden" name="node_id" value="{{ .ID }}">
                   <button class="delete" type="submit">删除</button>
@@ -327,6 +334,10 @@
             <div class="field">
               <label>带宽上限</label>
               <input type="text" name="bandwidth_limit" value="5 TB">
+            </div>
+            <div class="field">
+              <label>AgentToken</label>
+              <input type="text" value="保存后自动生成 64 位随机 token" readonly>
             </div>
             <div class="field">
               <label>状态</label>
@@ -461,6 +472,10 @@
               <input type="text" name="bandwidth_limit" id="edit-node-bandwidth-limit">
             </div>
             <div class="field">
+              <label>AgentToken</label>
+              <input type="text" name="agent_token" id="edit-node-agent-token" readonly>
+            </div>
+            <div class="field">
               <label>状态</label>
               <select name="enabled" id="edit-node-enabled">
                 <option value="true">启用</option>
@@ -498,6 +513,7 @@
     const openCreate = document.getElementById('open-create-node');
     const editButtons = document.querySelectorAll('.edit-node');
     const closeButtons = document.querySelectorAll('.close-modal');
+    const copyButtons = document.querySelectorAll('.copy-token');
 
     function openModal(modal) {
       modal.classList.add('open');
@@ -537,8 +553,24 @@
         document.getElementById('edit-node-bandwidth-limit').value = button.dataset.bandwidthLimit;
         document.getElementById('edit-node-tags').value = button.dataset.tags;
         document.getElementById('edit-node-description').value = button.dataset.description;
+        document.getElementById('edit-node-agent-token').value = button.dataset.agentToken;
         document.getElementById('edit-node-enabled').value = button.dataset.enabled;
         openModal(editModal);
+      });
+    });
+
+    copyButtons.forEach((button) => {
+      button.addEventListener('click', async () => {
+        const token = button.dataset.token || '';
+        if (!token) return;
+        try {
+          await navigator.clipboard.writeText(token);
+          const original = button.textContent;
+          button.textContent = '已复制';
+          setTimeout(() => { button.textContent = original; }, 1200);
+        } catch (error) {
+          window.prompt('复制失败，请手动复制 AgentToken', token);
+        }
       });
     });
 
