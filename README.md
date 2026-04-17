@@ -63,12 +63,12 @@
   - 客户端模板管理
   - Clash 规则模板
 - `audit`
-  - 流量概览
-  - 节点流量排行
-  - 最近流量与审计事件
+  - 用户维度 + 时间维度的审计工作区
+  - 流量统计分页
+  - 域名访问记录 / 外部目标 IP 访问记录分页
+  - 域名访问 / 纯 IP 访问筛选
+  - 当前结果集搜索
   - 最近访问目标 / 域名审计 MVP
-  - 在线 IP 会话
-  - 节点运行事件
 - `nodes`
   - 节点列表
   - 节点参数录入
@@ -79,6 +79,9 @@
   - LDAP 设置
   - OIDC 设置
   - 数据库设置
+  - 审计设置
+    - 流量审计开关
+    - 访问域名 / 外部 IP 审计开关
 
 ## 当前存储模式
 
@@ -172,6 +175,7 @@
   - `/api/node/access`
 - `node-agent` 拉取节点配置和用户列表
 - `node-agent` 生成本地 `Xray` 配置并拉起 / 重载 `Xray`
+- `node-agent` 会同步控制面下发的审计开关
 - `node-agent` 通过 `Xray Stats API` 回传：
   - 用户流量
   - 在线用户数
@@ -180,6 +184,12 @@
 - `node-agent` 通过本地 `Xray access.log` 增量回传：
   - 最近访问目标
   - 域名访问记录
+- 当控制面关闭“访问域名 / 外部 IP 审计”后：
+  - 控制面会停止接收该类审计入库
+  - `node-agent` 会在下一次同步后停止本地 `access.log` 链路
+- 当控制面关闭“流量审计”后：
+  - 控制面会停止接收流量审计入库
+  - `node-agent` 会在下一次同步后停止流量上报
 
 当前协议边界：
 
@@ -271,6 +281,9 @@ make nodeagent-once
 - `V2_PLAN_XRAY_ACCESS_LOG` 默认为 `./data/node-agent/access.log`
 - `V2_PLAN_XRAY_ACCESS_CURSOR` 用于记录已上报的 access log 偏移，避免重复上报
 - `node-agent` 默认按 `60s` 拉取一次控制面节点配置
+- 仓库已提供 `node-agent` 日志轮转样例：
+  - `./deploy/logrotate/v2-plane-node-agent.conf`
+  - 说明：`./docs/node-agent-logrotate.md`
 
 ## 构建
 

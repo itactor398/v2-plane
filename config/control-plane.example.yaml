@@ -27,3 +27,7 @@ auth:
     client_id: "v2-plane"
     redirect_uri: "https://panel.company.com/_auth/callback/enterprise"
     email_claim: "email"
+
+audit:
+  traffic_enabled: true
+  access_enabled: true

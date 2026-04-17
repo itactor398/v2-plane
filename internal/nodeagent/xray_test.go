@@ -13,14 +13,16 @@ import (
 
 func TestBuildXrayConfigForVMessRealityNode(t *testing.T) {
 	cfg := Config{
-		AccessLogPath:      "/var/log/xray/access.log",
-		ErrorLogPath:       "/var/log/xray/error.log",
-		LogLevel:           "info",
-		TLSCertFile:        "/etc/ssl/cert.pem",
-		TLSKeyFile:         "/etc/ssl/key.pem",
-		RealityPrivateKey:  "private-key-demo",
-		RealityDest:        "www.cloudflare.com:443",
-		RealityServerNames: []string{"gateway.company.com"},
+		AccessLogPath:       "/var/log/xray/access.log",
+		ErrorLogPath:        "/var/log/xray/error.log",
+		AccessAuditEnabled:  true,
+		TrafficAuditEnabled: true,
+		LogLevel:            "info",
+		TLSCertFile:         "/etc/ssl/cert.pem",
+		TLSKeyFile:          "/etc/ssl/key.pem",
+		RealityPrivateKey:   "private-key-demo",
+		RealityDest:         "www.cloudflare.com:443",
+		RealityServerNames:  []string{"gateway.company.com"},
 	}
 	node := NodeConfig{
 		Protocol:      "vmess",
@@ -61,6 +63,33 @@ func TestBuildXrayConfigForVMessRealityNode(t *testing.T) {
 	var decoded map[string]any
 	if err := json.Unmarshal(raw, &decoded); err != nil {
 		t.Fatalf("expected valid json, got %v", err)
+	}
+}
+
+func TestBuildXrayConfigOmitsAccessLogWhenAccessAuditDisabled(t *testing.T) {
+	cfg := Config{
+		AccessLogPath:       "/var/log/xray/access.log",
+		ErrorLogPath:        "/var/log/xray/error.log",
+		AccessAuditEnabled:  false,
+		TrafficAuditEnabled: true,
+		LogLevel:            "info",
+	}
+	node := NodeConfig{
+		Protocol: "shadowsocks",
+		Server:   "sh-01.edge.company.com",
+		Port:     443,
+		ListenIP: "0.0.0.0",
+	}
+
+	raw, err := BuildXrayConfig(cfg, node, []NodeUser{{Email: "alice@company.com", Password: "secret"}})
+	if err != nil {
+		t.Fatalf("expected xray config build to succeed, got %v", err)
+	}
+	if strings.Contains(string(raw), "/var/log/xray/access.log") {
+		t.Fatalf("expected config to omit access log path when audit disabled, got %s", string(raw))
+	}
+	if !strings.Contains(string(raw), "/var/log/xray/error.log") {
+		t.Fatalf("expected config to keep error log path, got %s", string(raw))
 	}
 }
 

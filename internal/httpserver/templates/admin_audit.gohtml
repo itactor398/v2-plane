@@ -531,6 +531,79 @@
       padding: 24px 16px;
       white-space: normal;
     }
+    .pager {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      border-top: 1px solid var(--line);
+      background: var(--header);
+    }
+    .pager-meta {
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .pager-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .pager-form {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .pager-form label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .pager-form input,
+    .pager-form select {
+      min-height: 28px;
+      padding: 0 8px;
+      border: 1px solid var(--line-strong);
+      background: #fff;
+      color: var(--ink);
+      font-size: 12px;
+    }
+    .pager-form input {
+      width: 68px;
+    }
+    .pager-form button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 28px;
+      padding: 0 10px;
+      border: 1px solid var(--line-strong);
+      background: #fff;
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .pager-actions a,
+    .pager-actions span {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 28px;
+      padding: 0 10px;
+      border: 1px solid var(--line-strong);
+      background: #fff;
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .pager-actions span.disabled {
+      color: var(--muted);
+      background: var(--soft);
+    }
     @media (max-width: 1160px) {
       .filter-grid {
         grid-template-columns: 1fr;
@@ -579,6 +652,13 @@
       }
       .mini-search input {
         width: 180px;
+      }
+      .pager {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .pager-form {
+        flex-wrap: wrap;
       }
       table {
         min-width: 840px;
@@ -654,8 +734,8 @@
           <div class="filter-cell">
             <span class="filter-label">时间维度</span>
             <div class="range-pills">
-              <label><input type="radio" name="range" value="1d" {{ if eq .Filter.Range "1d" }}checked{{ end }}> 1D</label>
-              <label><input type="radio" name="range" value="7d" {{ if eq .Filter.Range "7d" }}checked{{ end }}> 7D</label>
+              <label><input type="radio" name="range" value="1d" {{ if eq .Filter.Range "1d" }}checked{{ end }}> 1天</label>
+              <label><input type="radio" name="range" value="7d" {{ if eq .Filter.Range "7d" }}checked{{ end }}> 1周</label>
               <label><input type="radio" name="range" value="1m" {{ if eq .Filter.Range "1m" }}checked{{ end }}> 1月</label>
               <label><input type="radio" name="range" value="custom" {{ if eq .Filter.Range "custom" }}checked{{ end }}> 自定义</label>
             </div>
@@ -783,6 +863,47 @@
           </tbody>
         </table>
         {{ end }}
+      </div>
+      <div class="pager">
+        <div class="pager-meta">
+          共 {{ .Pagination.Total }} 条
+          {{ if gt .Pagination.Total 0 }}
+            ，当前显示 {{ .Pagination.Start }} - {{ .Pagination.End }} 条
+          {{ end }}
+          ，第 {{ .Pagination.Page }} / {{ .Pagination.TotalPages }} 页
+        </div>
+        <div class="pager-actions">
+          <form method="get" action="/admin/audit" class="pager-form">
+            <input type="hidden" name="view" value="{{ .Filter.View }}">
+            {{ if .Filter.UserEmail }}<input type="hidden" name="user" value="{{ .Filter.UserEmail }}">{{ end }}
+            {{ if .Filter.Range }}<input type="hidden" name="range" value="{{ .Filter.Range }}">{{ end }}
+            {{ if .Filter.TargetKind }}<input type="hidden" name="target_kind" value="{{ .Filter.TargetKind }}">{{ end }}
+            {{ if .Filter.Query }}<input type="hidden" name="q" value="{{ .Filter.Query }}">{{ end }}
+            {{ if .Filter.From }}<input type="hidden" name="from" value="{{ .Filter.From }}">{{ end }}
+            {{ if .Filter.To }}<input type="hidden" name="to" value="{{ .Filter.To }}">{{ end }}
+            <label>每页
+              <select name="page_size">
+                <option value="50" {{ if eq .Pagination.PageSize 50 }}selected{{ end }}>50</option>
+                <option value="100" {{ if eq .Pagination.PageSize 100 }}selected{{ end }}>100</option>
+                <option value="200" {{ if eq .Pagination.PageSize 200 }}selected{{ end }}>200</option>
+              </select>
+            </label>
+            <label>跳到
+              <input type="number" name="page" min="1" max="{{ .Pagination.TotalPages }}" value="{{ .Pagination.Page }}">
+            </label>
+            <button type="submit">跳转</button>
+          </form>
+          {{ if .Pagination.HasPrev }}
+          <a href="{{ .Pagination.PrevURL }}">上一页</a>
+          {{ else }}
+          <span class="disabled">上一页</span>
+          {{ end }}
+          {{ if .Pagination.HasNext }}
+          <a href="{{ .Pagination.NextURL }}">下一页</a>
+          {{ else }}
+          <span class="disabled">下一页</span>
+          {{ end }}
+        </div>
       </div>
       <script>
         (() => {

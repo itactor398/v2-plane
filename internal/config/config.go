@@ -11,6 +11,7 @@ type Config struct {
 	Server   ServerConfig   `yaml:"server"`
 	Database DatabaseConfig `yaml:"database"`
 	Auth     AuthConfig     `yaml:"auth"`
+	Audit    AuditConfig    `yaml:"audit"`
 }
 
 type ServerConfig struct {
@@ -52,6 +53,11 @@ type OIDCConfig struct {
 	EmailClaim  string `yaml:"email_claim"`
 }
 
+type AuditConfig struct {
+	TrafficEnabled bool `yaml:"traffic_enabled"`
+	AccessEnabled  bool `yaml:"access_enabled"`
+}
+
 func Default() Config {
 	return Config{
 		Server: ServerConfig{
@@ -85,6 +91,10 @@ func Default() Config {
 				RedirectURI: "https://panel.company.com/_auth/callback/enterprise",
 				EmailClaim:  "email",
 			},
+		},
+		Audit: AuditConfig{
+			TrafficEnabled: true,
+			AccessEnabled:  true,
 		},
 	}
 }

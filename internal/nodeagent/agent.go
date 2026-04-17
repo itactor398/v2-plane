@@ -14,22 +14,24 @@ import (
 )
 
 type Config struct {
-	APIBaseURL         string
-	NodeToken          string
-	OutputPath         string
-	PIDPath            string
-	AccessLogPath      string
-	AccessCursorPath   string
-	ErrorLogPath       string
-	LogLevel           string
-	XrayBinary         string
-	XrayAPIAddress     string
-	TLSCertFile        string
-	TLSKeyFile         string
-	RealityPrivateKey  string
-	RealityDest        string
-	RealityServerNames []string
-	SyncInterval       time.Duration
+	APIBaseURL          string
+	NodeToken           string
+	OutputPath          string
+	PIDPath             string
+	AccessLogPath       string
+	AccessCursorPath    string
+	ErrorLogPath        string
+	LogLevel            string
+	XrayBinary          string
+	XrayAPIAddress      string
+	TLSCertFile         string
+	TLSKeyFile          string
+	RealityPrivateKey   string
+	RealityDest         string
+	RealityServerNames  []string
+	TrafficAuditEnabled bool
+	AccessAuditEnabled  bool
+	SyncInterval        time.Duration
 }
 
 type Agent struct {
@@ -54,8 +56,10 @@ type OnlineSessionPush struct {
 type NodeConfigResponse struct {
 	Node       NodeConfig `json:"node"`
 	BaseConfig struct {
-		PullIntervalSeconds int `json:"pull_interval_seconds"`
-		PushIntervalSeconds int `json:"push_interval_seconds"`
+		PullIntervalSeconds int  `json:"pull_interval_seconds"`
+		PushIntervalSeconds int  `json:"push_interval_seconds"`
+		TrafficAuditEnabled bool `json:"traffic_audit_enabled"`
+		AccessAuditEnabled  bool `json:"access_audit_enabled"`
 	} `json:"base_config"`
 }
 
@@ -141,6 +145,12 @@ func New(cfg Config) (*Agent, error) {
 	if cfg.SyncInterval <= 0 {
 		cfg.SyncInterval = 60 * time.Second
 	}
+	if !cfg.TrafficAuditEnabled {
+		cfg.TrafficAuditEnabled = true
+	}
+	if !cfg.AccessAuditEnabled {
+		cfg.AccessAuditEnabled = true
+	}
 	return &Agent{
 		cfg: cfg,
 		client: &http.Client{
@@ -213,6 +223,8 @@ func (a *Agent) FetchConfig(ctx context.Context) (*NodeConfigResponse, error) {
 	if response.BaseConfig.PullIntervalSeconds > 0 {
 		a.cfg.SyncInterval = time.Duration(response.BaseConfig.PullIntervalSeconds) * time.Second
 	}
+	a.cfg.TrafficAuditEnabled = response.BaseConfig.TrafficAuditEnabled
+	a.cfg.AccessAuditEnabled = response.BaseConfig.AccessAuditEnabled
 	return &response, nil
 }
 
@@ -253,7 +265,7 @@ func (a *Agent) ReportRuntimeStats(ctx context.Context) error {
 	stats, err := statsClient.Collect(ctx)
 	statsReady := err == nil
 	if statsReady {
-		if len(stats.TrafficRecords) > 0 {
+		if a.cfg.TrafficAuditEnabled && len(stats.TrafficRecords) > 0 {
 			payload := map[string]any{
 				"records": stats.TrafficRecords,
 			}
@@ -267,13 +279,15 @@ func (a *Agent) ReportRuntimeStats(ctx context.Context) error {
 			}
 		}
 	}
-	accessRecords, err := (&AccessLogCollector{
-		Path:       a.cfg.AccessLogPath,
-		CursorPath: a.cfg.AccessCursorPath,
-	}).Collect()
-	if err == nil && len(accessRecords) > 0 {
-		if err := a.ReportAccessRecords(ctx, accessRecords); err != nil {
-			return err
+	if a.cfg.AccessAuditEnabled {
+		accessRecords, err := (&AccessLogCollector{
+			Path:       a.cfg.AccessLogPath,
+			CursorPath: a.cfg.AccessCursorPath,
+		}).Collect()
+		if err == nil && len(accessRecords) > 0 {
+			if err := a.ReportAccessRecords(ctx, accessRecords); err != nil {
+				return err
+			}
 		}
 	}
 	if statsReady {

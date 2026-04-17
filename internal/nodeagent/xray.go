@@ -17,11 +17,7 @@ func BuildXrayConfig(agentCfg Config, node NodeConfig, users []NodeUser) ([]byte
 		return nil, err
 	}
 	config := map[string]any{
-		"log": map[string]any{
-			"loglevel": agentCfg.LogLevel,
-			"access":   agentCfg.AccessLogPath,
-			"error":    agentCfg.ErrorLogPath,
-		},
+		"log": buildLogConfig(agentCfg),
 		"api": map[string]any{
 			"tag":      "api",
 			"services": []string{"StatsService"},
@@ -60,6 +56,17 @@ func BuildXrayConfig(agentCfg Config, node NodeConfig, users []NodeUser) ([]byte
 		},
 	}
 	return json.MarshalIndent(config, "", "  ")
+}
+
+func buildLogConfig(agentCfg Config) map[string]any {
+	out := map[string]any{
+		"loglevel": agentCfg.LogLevel,
+		"error":    agentCfg.ErrorLogPath,
+	}
+	if agentCfg.AccessAuditEnabled {
+		out["access"] = agentCfg.AccessLogPath
+	}
+	return out
 }
 
 func buildAPIInbound(address string) (map[string]any, error) {

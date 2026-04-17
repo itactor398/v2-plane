@@ -68,3 +68,59 @@ func TestTrafficRecordsFilterByUserAndTime(t *testing.T) {
 		t.Fatalf("expected 3 unique targets, got %d", summary.TargetHosts)
 	}
 }
+
+func TestAppendCumulativeTrafficBatchUsesDelta(t *testing.T) {
+	svc := &Service{
+		trafficTotals: map[string]TrafficCounterSnapshot{},
+	}
+
+	first, total := svc.AppendCumulativeTrafficBatch([]TrafficRecord{{
+		Time:       "2026-04-17 10:00:00",
+		UserEmail:  "alice@company.com",
+		NodeName:   "Node-A",
+		UploadMB:   10,
+		DownloadMB: 20,
+	}})
+	if len(first) != 1 || total != 30 {
+		t.Fatalf("expected first cumulative report to append 30 MB, got rows=%d total=%.0f", len(first), total)
+	}
+
+	second, total := svc.AppendCumulativeTrafficBatch([]TrafficRecord{{
+		Time:       "2026-04-17 10:05:00",
+		UserEmail:  "alice@company.com",
+		NodeName:   "Node-A",
+		UploadMB:   10,
+		DownloadMB: 20,
+	}})
+	if len(second) != 0 || total != 0 {
+		t.Fatalf("expected repeated cumulative report to append no delta, got rows=%d total=%.0f", len(second), total)
+	}
+
+	third, total := svc.AppendCumulativeTrafficBatch([]TrafficRecord{{
+		Time:       "2026-04-17 10:10:00",
+		UserEmail:  "alice@company.com",
+		NodeName:   "Node-A",
+		UploadMB:   18,
+		DownloadMB: 29,
+	}})
+	if len(third) != 1 {
+		t.Fatalf("expected increased cumulative report to append one row, got %d", len(third))
+	}
+	if third[0].UploadMB != 8 || third[0].DownloadMB != 9 || total != 17 {
+		t.Fatalf("unexpected delta for increased cumulative report: %+v total=%.0f", third[0], total)
+	}
+
+	reset, total := svc.AppendCumulativeTrafficBatch([]TrafficRecord{{
+		Time:       "2026-04-17 10:15:00",
+		UserEmail:  "alice@company.com",
+		NodeName:   "Node-A",
+		UploadMB:   3,
+		DownloadMB: 4,
+	}})
+	if len(reset) != 1 {
+		t.Fatalf("expected reset cumulative report to append one row, got %d", len(reset))
+	}
+	if reset[0].UploadMB != 3 || reset[0].DownloadMB != 4 || total != 7 {
+		t.Fatalf("unexpected delta for reset cumulative report: %+v total=%.0f", reset[0], total)
+	}
+}

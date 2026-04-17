@@ -435,6 +435,35 @@
           </div>
         </form>
       </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>审计设置</h2>
+          <p>控制是否接收节点上报的流量审计与访问域名 / 外部 IP 审计；控制面对入库立即生效，节点本地采集行为会在下一次 node-agent 同步后生效</p>
+        </div>
+        <form method="post" action="/admin/settings/save">
+          <input type="hidden" name="section" value="audit">
+          <div class="form">
+            <div class="field">
+              <label>流量审计</label>
+              <select name="traffic_enabled">
+                <option value="true" {{ if .TrafficAuditEnabled }}selected{{ end }}>启用</option>
+                <option value="false" {{ if not .TrafficAuditEnabled }}selected{{ end }}>停用</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>访问域名 / 外部 IP 审计</label>
+              <select name="access_enabled">
+                <option value="true" {{ if .AccessAuditEnabled }}selected{{ end }}>启用</option>
+                <option value="false" {{ if not .AccessAuditEnabled }}selected{{ end }}>停用</option>
+              </select>
+            </div>
+          </div>
+          <div class="actions">
+            <button class="primary" type="submit">保存</button>
+          </div>
+        </form>
+      </section>
     </div>
   </main>
 </body>

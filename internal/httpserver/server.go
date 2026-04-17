@@ -309,6 +309,8 @@ func (s *Server) handleNodeAPIConfig(w http.ResponseWriter, r *http.Request) {
 		"base_config": map[string]any{
 			"pull_interval_seconds": 60,
 			"push_interval_seconds": 30,
+			"traffic_audit_enabled": s.cfgManager.Current().Audit.TrafficEnabled,
+			"access_audit_enabled":  s.cfgManager.Current().Audit.AccessEnabled,
 		},
 	})
 }
@@ -362,6 +364,10 @@ func (s *Server) handleNodeAPITraffic(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if !s.cfgManager.Current().Audit.TrafficEnabled {
+		writeJSON(w, http.StatusOK, map[string]any{"data": true})
+		return
+	}
 	node, ok := s.requireNode(w, r)
 	if !ok {
 		return
@@ -386,9 +392,7 @@ func (s *Server) handleNodeAPITraffic(w http.ResponseWriter, r *http.Request) {
 	}
 	now := timeNowString()
 	records := make([]audit.TrafficRecord, 0, len(payload.Records))
-	var totalMB float64
 	for _, row := range payload.Records {
-		totalMB += row.UploadMB + row.DownloadMB
 		records = append(records, audit.TrafficRecord{
 			Time:         now,
 			UserEmail:    row.UserEmail,
@@ -400,8 +404,10 @@ func (s *Server) handleNodeAPITraffic(w http.ResponseWriter, r *http.Request) {
 			Location:     row.Location,
 		})
 	}
-	s.auditService.AppendTrafficBatch(records)
-	_ = s.nodeService.AddBandwidthUsage(node.ID, fmt.Sprintf("%.0f MB", totalMB))
+	_, totalMB := s.auditService.AppendCumulativeTrafficBatch(records)
+	if totalMB > 0 {
+		_ = s.nodeService.AddBandwidthUsage(node.ID, fmt.Sprintf("%.0f MB", totalMB))
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": true})
 }
 
@@ -521,6 +527,10 @@ func (s *Server) handleNodeAPIAudit(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleNodeAPIAccess(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.cfgManager.Current().Audit.AccessEnabled {
+		writeJSON(w, http.StatusOK, map[string]any{"data": true})
 		return
 	}
 	node, ok := s.requireNode(w, r)
@@ -817,31 +827,33 @@ func (s *Server) handleAdminSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := s.cfgManager.Current()
 	_ = s.tmpl.ExecuteTemplate(w, "admin_settings.gohtml", map[string]any{
-		"Title":          "管理员设置",
-		"CurrentAdmin":   session.Email,
-		"SidebarSection": "settings",
-		"Now":            "now",
-		"Notice":         strings.TrimSpace(r.URL.Query().Get("notice")),
-		"Error":          strings.TrimSpace(r.URL.Query().Get("error")),
-		"LDAPEnabled":    cfg.Auth.LDAPEnabled,
-		"LDAPHost":       cfg.Auth.LDAP.Host,
-		"LDAPBaseDN":     cfg.Auth.LDAP.BaseDN,
-		"LDAPBindDN":     cfg.Auth.LDAP.BindDN,
-		"LDAPLoginField": cfg.Auth.LDAP.LoginField,
-		"OIDCEnabled":    cfg.Auth.OIDCEnabled,
-		"OIDCIssuer":     cfg.Auth.OIDC.Issuer,
-		"OIDCClientID":   cfg.Auth.OIDC.ClientID,
-		"OIDCRedirect":   cfg.Auth.OIDC.RedirectURI,
-		"OIDCEmailClaim": cfg.Auth.OIDC.EmailClaim,
-		"DBEnabled":      cfg.Database.Enabled,
-		"DBDriver":       cfg.Database.Driver,
-		"DBSQLitePath":   cfg.Database.SQLitePath,
-		"DBHost":         cfg.Database.Host,
-		"DBPort":         cfg.Database.Port,
-		"DBName":         cfg.Database.Database,
-		"DBUser":         cfg.Database.Username,
-		"DBPassword":     cfg.Database.Password,
-		"DBSSLMode":      cfg.Database.SSLMode,
+		"Title":               "管理员设置",
+		"CurrentAdmin":        session.Email,
+		"SidebarSection":      "settings",
+		"Now":                 "now",
+		"Notice":              strings.TrimSpace(r.URL.Query().Get("notice")),
+		"Error":               strings.TrimSpace(r.URL.Query().Get("error")),
+		"LDAPEnabled":         cfg.Auth.LDAPEnabled,
+		"LDAPHost":            cfg.Auth.LDAP.Host,
+		"LDAPBaseDN":          cfg.Auth.LDAP.BaseDN,
+		"LDAPBindDN":          cfg.Auth.LDAP.BindDN,
+		"LDAPLoginField":      cfg.Auth.LDAP.LoginField,
+		"OIDCEnabled":         cfg.Auth.OIDCEnabled,
+		"OIDCIssuer":          cfg.Auth.OIDC.Issuer,
+		"OIDCClientID":        cfg.Auth.OIDC.ClientID,
+		"OIDCRedirect":        cfg.Auth.OIDC.RedirectURI,
+		"OIDCEmailClaim":      cfg.Auth.OIDC.EmailClaim,
+		"TrafficAuditEnabled": cfg.Audit.TrafficEnabled,
+		"AccessAuditEnabled":  cfg.Audit.AccessEnabled,
+		"DBEnabled":           cfg.Database.Enabled,
+		"DBDriver":            cfg.Database.Driver,
+		"DBSQLitePath":        cfg.Database.SQLitePath,
+		"DBHost":              cfg.Database.Host,
+		"DBPort":              cfg.Database.Port,
+		"DBName":              cfg.Database.Database,
+		"DBUser":              cfg.Database.Username,
+		"DBPassword":          cfg.Database.Password,
+		"DBSSLMode":           cfg.Database.SSLMode,
 	})
 }
 
@@ -895,6 +907,9 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cfg.Database.Port = port
+	case "audit":
+		cfg.Audit.TrafficEnabled = r.FormValue("traffic_enabled") == "true"
+		cfg.Audit.AccessEnabled = r.FormValue("access_enabled") == "true"
 	default:
 		redirectSettings(w, r, "未知设置分组")
 		return
@@ -1129,6 +1144,13 @@ func (s *Server) handleAdminAudit(w http.ResponseWriter, r *http.Request) {
 	if filter.View == "access" && filter.Query != "" {
 		accessViewRows = filterAccessAuditRows(accessViewRows, filter.Query)
 	}
+	trafficPagination := buildAuditPagination(filter, "traffic", len(trafficViewRows))
+	accessPagination := buildAuditPagination(filter, "access", len(accessViewRows))
+	if filter.View == "traffic" {
+		trafficViewRows = paginateAuditRows(trafficViewRows, trafficPagination.Page, trafficPagination.PageSize)
+	} else {
+		accessViewRows = paginateAuditRows(accessViewRows, accessPagination.Page, accessPagination.PageSize)
+	}
 	selectedUserLabel := "全部用户"
 	if filter.UserEmail != "" {
 		selectedUserLabel = filter.UserEmail
@@ -1139,22 +1161,23 @@ func (s *Server) handleAdminAudit(w http.ResponseWriter, r *http.Request) {
 	tabURLs := buildAuditTabURLs(filter)
 	kindURLs := buildAccessTargetKindURLs(filter)
 	_ = s.tmpl.ExecuteTemplate(w, "admin_audit.gohtml", map[string]any{
-		"Title":            "审计",
-		"CurrentAdmin":     session.Email,
-		"SidebarSection":   "audit",
-		"Now":              "now",
-		"Filter":           filter,
-		"SelectedUser":     selectedUserLabel,
-		"TrafficRecords":   trafficViewRows,
-		"AccessRecords":    accessViewRows,
-		"TrafficCount":     len(trafficViewRows),
-		"AccessLogCount":   len(accessViewRows),
-		"TrafficTotalMB":   sumTrafficAuditRows(trafficViewRows),
-		"TrafficTabURL":    tabURLs["traffic"],
-		"AccessTabURL":     tabURLs["access"],
-		"AccessKindAllURL": kindURLs["all"],
+		"Title":               "审计",
+		"CurrentAdmin":        session.Email,
+		"SidebarSection":      "audit",
+		"Now":                 "now",
+		"Filter":              filter,
+		"SelectedUser":        selectedUserLabel,
+		"TrafficRecords":      trafficViewRows,
+		"AccessRecords":       accessViewRows,
+		"TrafficCount":        trafficPagination.Total,
+		"AccessLogCount":      accessPagination.Total,
+		"TrafficTotalMB":      sumTrafficAuditRows(buildTrafficAuditRows(trafficRows)),
+		"TrafficTabURL":       tabURLs["traffic"],
+		"AccessTabURL":        tabURLs["access"],
+		"AccessKindAllURL":    kindURLs["all"],
 		"AccessKindDomainURL": kindURLs["domain"],
-		"AccessKindIPURL":  kindURLs["ip"],
+		"AccessKindIPURL":     kindURLs["ip"],
+		"Pagination":          chooseAuditPagination(filter.View, trafficPagination, accessPagination),
 	})
 }
 
@@ -1458,6 +1481,8 @@ type auditFilterView struct {
 	Range      string
 	TargetKind string
 	Query      string
+	Page       int
+	PageSize   int
 	From       string
 	To         string
 	RangeLabel string
@@ -1493,13 +1518,38 @@ type accessAuditRowView struct {
 	Status       string
 }
 
+type auditPaginationView struct {
+	Page       int
+	PageSize   int
+	Total      int
+	TotalPages int
+	Start      int
+	End        int
+	HasPrev    bool
+	HasNext    bool
+	PrevURL    string
+	NextURL    string
+}
+
 func parseAuditFilter(r *http.Request) auditFilterView {
+	page, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("page")))
+	if page <= 0 {
+		page = 1
+	}
+	pageSize, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("page_size")))
+	switch pageSize {
+	case 50, 100, 200:
+	default:
+		pageSize = 100
+	}
 	filter := auditFilterView{
 		UserEmail:  strings.TrimSpace(r.URL.Query().Get("user")),
 		View:       strings.ToLower(strings.TrimSpace(r.URL.Query().Get("view"))),
 		Range:      strings.ToLower(strings.TrimSpace(r.URL.Query().Get("range"))),
 		TargetKind: strings.ToLower(strings.TrimSpace(r.URL.Query().Get("target_kind"))),
 		Query:      strings.TrimSpace(r.URL.Query().Get("q")),
+		Page:       page,
+		PageSize:   pageSize,
 		From:       strings.TrimSpace(r.URL.Query().Get("from")),
 		To:         strings.TrimSpace(r.URL.Query().Get("to")),
 	}
@@ -1564,7 +1614,7 @@ func resolveAuditRange(rangeKey, fromRaw, toRaw string, now time.Time) (time.Tim
 
 	switch rangeKey {
 	case "1d":
-		return todayStart, todayStart.AddDate(0, 0, 1), "1D"
+		return todayStart, todayStart.AddDate(0, 0, 1), "1天"
 	case "1m":
 		return todayStart.AddDate(0, -1, 0), todayStart.AddDate(0, 0, 1), "1月"
 	case "custom":
@@ -1581,7 +1631,7 @@ func resolveAuditRange(rangeKey, fromRaw, toRaw string, now time.Time) (time.Tim
 	case "7d":
 		fallthrough
 	default:
-		return todayStart.AddDate(0, 0, -6), todayStart.AddDate(0, 0, 1), "7D"
+		return todayStart.AddDate(0, 0, -6), todayStart.AddDate(0, 0, 1), "1周"
 	}
 }
 
@@ -1619,21 +1669,24 @@ func buildAuditTabURLs(filter auditFilterView) map[string]string {
 		if filter.Range != "" {
 			values.Set("range", filter.Range)
 		}
-			if filter.TargetKind != "" {
-				values.Set("target_kind", filter.TargetKind)
-			}
-			if filter.From != "" {
-				values.Set("from", filter.From)
+		if filter.TargetKind != "" {
+			values.Set("target_kind", filter.TargetKind)
 		}
-			if filter.To != "" {
-				values.Set("to", filter.To)
-			}
-			if view == "access" && filter.Query != "" {
-				values.Set("q", filter.Query)
-			}
-			values.Set("view", view)
-			out[view] = "/admin/audit?" + values.Encode()
+		if filter.PageSize > 0 {
+			values.Set("page_size", strconv.Itoa(filter.PageSize))
 		}
+		if filter.From != "" {
+			values.Set("from", filter.From)
+		}
+		if filter.To != "" {
+			values.Set("to", filter.To)
+		}
+		if view == "access" && filter.Query != "" {
+			values.Set("q", filter.Query)
+		}
+		values.Set("view", view)
+		out[view] = "/admin/audit?" + values.Encode()
+	}
 	return out
 }
 
@@ -1647,6 +1700,9 @@ func buildAccessTargetKindURLs(filter auditFilterView) map[string]string {
 		}
 		if filter.Range != "" {
 			values.Set("range", filter.Range)
+		}
+		if filter.PageSize > 0 {
+			values.Set("page_size", strconv.Itoa(filter.PageSize))
 		}
 		if filter.From != "" {
 			values.Set("from", filter.From)
@@ -1729,6 +1785,109 @@ func sumTrafficAuditRows(rows []trafficAuditRowView) float64 {
 		total += row.TotalMB
 	}
 	return total
+}
+
+func buildAuditPagination(filter auditFilterView, view string, total int) auditPaginationView {
+	pageSize := filter.PageSize
+	if pageSize <= 0 {
+		pageSize = 100
+	}
+
+	totalPages := 1
+	if total > 0 {
+		totalPages = (total + pageSize - 1) / pageSize
+	}
+
+	page := filter.Page
+	if page <= 0 {
+		page = 1
+	}
+	if page > totalPages {
+		page = totalPages
+	}
+
+	start := 0
+	end := 0
+	if total > 0 {
+		start = (page-1)*pageSize + 1
+		end = start + pageSize - 1
+		if end > total {
+			end = total
+		}
+	}
+
+	pagination := auditPaginationView{
+		Page:       page,
+		PageSize:   pageSize,
+		Total:      total,
+		TotalPages: totalPages,
+		Start:      start,
+		End:        end,
+		HasPrev:    page > 1,
+		HasNext:    page < totalPages,
+	}
+	if pagination.HasPrev {
+		pagination.PrevURL = buildAuditPageURL(filter, view, page-1)
+	}
+	if pagination.HasNext {
+		pagination.NextURL = buildAuditPageURL(filter, view, page+1)
+	}
+	return pagination
+}
+
+func buildAuditPageURL(filter auditFilterView, view string, page int) string {
+	values := url.Values{}
+	if filter.UserEmail != "" {
+		values.Set("user", filter.UserEmail)
+	}
+	if filter.Range != "" {
+		values.Set("range", filter.Range)
+	}
+	if filter.PageSize > 0 {
+		values.Set("page_size", strconv.Itoa(filter.PageSize))
+	}
+	if view == "access" && filter.TargetKind != "" {
+		values.Set("target_kind", filter.TargetKind)
+	}
+	if filter.From != "" {
+		values.Set("from", filter.From)
+	}
+	if filter.To != "" {
+		values.Set("to", filter.To)
+	}
+	if view == "access" && filter.Query != "" {
+		values.Set("q", filter.Query)
+	}
+	values.Set("view", view)
+	if page > 1 {
+		values.Set("page", strconv.Itoa(page))
+	}
+	return "/admin/audit?" + values.Encode()
+}
+
+func chooseAuditPagination(view string, traffic, access auditPaginationView) auditPaginationView {
+	if view == "access" {
+		return access
+	}
+	return traffic
+}
+
+func paginateAuditRows[T any](rows []T, page, pageSize int) []T {
+	if page <= 0 {
+		page = 1
+	}
+	if pageSize <= 0 {
+		return rows
+	}
+	start := (page - 1) * pageSize
+	if start >= len(rows) {
+		return []T{}
+	}
+	end := start + pageSize
+	if end > len(rows) {
+		end = len(rows)
+	}
+	return rows[start:end]
 }
 
 func splitAuditTarget(targetHost, targetIP, rawTarget string) (domain string, ip string) {

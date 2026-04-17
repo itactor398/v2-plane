@@ -103,6 +103,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	assertBodyContains(t, settingsPage, "LDAP 设置")
 	assertBodyContains(t, settingsPage, "SSO 设置")
 	assertBodyContains(t, settingsPage, "PostgreSQL 设置")
+	assertBodyContains(t, settingsPage, "审计设置")
 	assertBodyContains(t, settingsPage, "SQLite 文件")
 
 	userPage := performRequest(t, handler, http.MethodGet, "/user", "", []*http.Cookie{aliceCookie})
@@ -187,6 +188,8 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 		t.Fatalf("expected node config 200, got %d", nodeConfigRec.Code)
 	}
 	assertBodyContains(t, nodeConfigRec, "sh-01.edge.company.com")
+	assertBodyContains(t, nodeConfigRec, "\"traffic_audit_enabled\":true")
+	assertBodyContains(t, nodeConfigRec, "\"access_audit_enabled\":true")
 
 	nodeUsersReq := httptest.NewRequest(http.MethodGet, "/api/node/users?token="+url.QueryEscape(nodeToken), nil)
 	nodeUsersRec := httptest.NewRecorder()
@@ -222,6 +225,43 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 		t.Fatalf("expected node bandwidth usage to update, got %+v", env.nodeService.ByID(1))
 	}
 
+	disableTrafficAudit := performRequest(t, handler, http.MethodPost, "/admin/settings/save", url.Values{
+		"section":         {"audit"},
+		"traffic_enabled": {"false"},
+		"access_enabled":  {"true"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, disableTrafficAudit, "/admin/settings")
+
+	trafficReq = httptest.NewRequest(http.MethodPost, "/api/node/traffic?token="+url.QueryEscape(nodeToken), strings.NewReader(`{"records":[{"user_email":"alice@company.com","upload_mb":20,"download_mb":40,"source_ip":"1.1.1.1","location":"Tokyo"}]}`))
+	trafficReq.Header.Set("Content-Type", "application/json")
+	trafficRec = httptest.NewRecorder()
+	handler.ServeHTTP(trafficRec, trafficReq)
+	if trafficRec.Code != http.StatusOK {
+		t.Fatalf("expected disabled traffic audit report 200, got %d", trafficRec.Code)
+	}
+	if env.nodeService.ByID(1).BandwidthUsed != "46 MB" {
+		t.Fatalf("expected node bandwidth usage to stay unchanged when traffic audit disabled, got %+v", env.nodeService.ByID(1))
+	}
+	if got := len(env.auditService.RecentTraffic(0)); got != 5 {
+		t.Fatalf("expected traffic record count to stay 5 when traffic audit disabled, got %d", got)
+	}
+
+	disableAccessAudit := performRequest(t, handler, http.MethodPost, "/admin/settings/save", url.Values{
+		"section":         {"audit"},
+		"traffic_enabled": {"true"},
+		"access_enabled":  {"false"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, disableAccessAudit, "/admin/settings")
+
+	nodeConfigRec = httptest.NewRecorder()
+	nodeConfigReq = httptest.NewRequest(http.MethodGet, "/api/node/config?token="+url.QueryEscape(nodeToken), nil)
+	handler.ServeHTTP(nodeConfigRec, nodeConfigReq)
+	if nodeConfigRec.Code != http.StatusOK {
+		t.Fatalf("expected node config 200 after audit toggle, got %d", nodeConfigRec.Code)
+	}
+	assertBodyContains(t, nodeConfigRec, "\"traffic_audit_enabled\":true")
+	assertBodyContains(t, nodeConfigRec, "\"access_audit_enabled\":false")
+
 	onlineIPsReq := httptest.NewRequest(http.MethodPost, "/api/node/online-ips?token="+url.QueryEscape(nodeToken), strings.NewReader(`{"sessions":[{"user_email":"alice@company.com","source_ip":"1.1.1.1","last_seen_at":"2026-04-17 20:00:00","location":"Tokyo"}]}`))
 	onlineIPsReq.Header.Set("Content-Type", "application/json")
 	onlineIPsRec := httptest.NewRecorder()
@@ -245,6 +285,9 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	if accessRec.Code != http.StatusOK {
 		t.Fatalf("expected access report 200, got %d", accessRec.Code)
 	}
+	if got := len(env.auditService.RecentAccessRecords(0)); got != 2 {
+		t.Fatalf("expected access record count to stay 2 when access audit disabled, got %d", got)
+	}
 
 	auditPage = performRequest(t, handler, http.MethodGet, "/admin/audit", "", []*http.Cookie{adminCookie})
 	if auditPage.Code != http.StatusOK {
@@ -260,7 +303,6 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	assertBodyContains(t, accessAuditPage, "域名访问记录")
 	assertBodyContains(t, accessAuditPage, "chat.openai.com")
 	assertBodyContains(t, accessAuditPage, "外部目标 IP")
-	assertBodyContains(t, accessAuditPage, "8.8.8.8")
 
 	ipOnlyAuditPage := performRequest(t, handler, http.MethodGet, "/admin/audit?view=access&target_kind=ip", "", []*http.Cookie{adminCookie})
 	if ipOnlyAuditPage.Code != http.StatusOK {
@@ -282,6 +324,13 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	}
 	assertBodyContains(t, searchAuditPage, "8.8.8.8")
 	assertBodyContains(t, searchAuditPage, "搜索当前结果")
+
+	pagedAuditPage := performRequest(t, handler, http.MethodGet, "/admin/audit?view=access&page=2&page_size=50", "", []*http.Cookie{adminCookie})
+	if pagedAuditPage.Code != http.StatusOK {
+		t.Fatalf("expected paged access audit page 200, got %d", pagedAuditPage.Code)
+	}
+	assertBodyContains(t, pagedAuditPage, "每页")
+	assertBodyContains(t, pagedAuditPage, "跳到")
 }
 
 type testEnv struct {

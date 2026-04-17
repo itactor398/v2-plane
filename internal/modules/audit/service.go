@@ -96,11 +96,17 @@ type AccessRecord struct {
 	Detour     string `json:"detour"`
 }
 
+type TrafficCounterSnapshot struct {
+	UploadMB   float64 `json:"upload_mb"`
+	DownloadMB float64 `json:"download_mb"`
+}
+
 type Service struct {
 	mu            sync.RWMutex
 	store         storage.Store
 	logs          []Log
 	traffic       []TrafficRecord
+	trafficTotals map[string]TrafficCounterSnapshot
 	onlineIPs     []OnlineSession
 	nodeAudit     []NodeAuditEvent
 	accessRecords []AccessRecord
@@ -109,7 +115,8 @@ type Service struct {
 func NewService(store storage.Store) *Service {
 	now := time.Now()
 	s := &Service{
-		store: store,
+		store:         store,
+		trafficTotals: map[string]TrafficCounterSnapshot{},
 		logs: []Log{
 			{Time: now.Format("2006-01-02 15:04:05"), EventType: "auth.login", Result: "success", Message: "alice@company.com login success"},
 			{Time: now.Add(-30 * time.Minute).Format("2006-01-02 15:04:05"), EventType: "permission.rule.create", Result: "success", Message: "admin@local created permission rule 产研登录组"},
@@ -181,6 +188,55 @@ func (s *Service) AppendTrafficBatch(records []TrafficRecord) {
 	defer s.mu.Unlock()
 	s.traffic = append(records, s.traffic...)
 	_ = s.saveLocked()
+}
+
+func (s *Service) AppendCumulativeTrafficBatch(records []TrafficRecord) ([]TrafficRecord, float64) {
+	if len(records) == 0 {
+		return nil, 0
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	deltas := make([]TrafficRecord, 0, len(records))
+	var totalMB float64
+	for _, row := range records {
+		key := trafficCounterKey(row.NodeName, row.UserEmail)
+		previous, ok := s.trafficTotals[key]
+
+		deltaUpload := row.UploadMB
+		deltaDownload := row.DownloadMB
+		if ok {
+			deltaUpload = row.UploadMB - previous.UploadMB
+			deltaDownload = row.DownloadMB - previous.DownloadMB
+			if deltaUpload < 0 {
+				deltaUpload = row.UploadMB
+			}
+			if deltaDownload < 0 {
+				deltaDownload = row.DownloadMB
+			}
+		}
+
+		s.trafficTotals[key] = TrafficCounterSnapshot{
+			UploadMB:   row.UploadMB,
+			DownloadMB: row.DownloadMB,
+		}
+
+		if deltaUpload == 0 && deltaDownload == 0 {
+			continue
+		}
+
+		row.UploadMB = deltaUpload
+		row.DownloadMB = deltaDownload
+		deltas = append(deltas, row)
+		totalMB += deltaUpload + deltaDownload
+	}
+
+	if len(deltas) > 0 {
+		s.traffic = append(deltas, s.traffic...)
+	}
+	_ = s.saveLocked()
+	return deltas, totalMB
 }
 
 func (s *Service) AppendOnlineEvent(nodeName string, onlineUsers int) {
@@ -370,6 +426,12 @@ func (s *Service) load() error {
 	if err := s.store.Load("traffic_records", &s.traffic); err != nil && err != storage.ErrNotFound {
 		return err
 	}
+	if err := s.store.Load("traffic_counters", &s.trafficTotals); err != nil && err != storage.ErrNotFound {
+		return err
+	}
+	if s.trafficTotals == nil {
+		s.trafficTotals = map[string]TrafficCounterSnapshot{}
+	}
 	if err := s.store.Load("online_sessions", &s.onlineIPs); err != nil && err != storage.ErrNotFound {
 		return err
 	}
@@ -401,6 +463,9 @@ func (s *Service) saveLocked() error {
 		return err
 	}
 	if err := s.store.Save("traffic_records", s.traffic); err != nil {
+		return err
+	}
+	if err := s.store.Save("traffic_counters", s.trafficTotals); err != nil {
 		return err
 	}
 	if err := s.store.Save("online_sessions", s.onlineIPs); err != nil {
@@ -591,4 +656,8 @@ func parseStoredTarget(raw string) (host, ip, port, network string) {
 	}
 	host, ip = splitStoredTargetHost(raw)
 	return host, ip, "", network
+}
+
+func trafficCounterKey(nodeName, email string) string {
+	return strings.ToLower(strings.TrimSpace(nodeName)) + "|" + strings.ToLower(strings.TrimSpace(email))
 }
