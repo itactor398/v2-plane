@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -40,6 +42,7 @@ func New(cfgManager *config.Manager, authService *auth.Service, userService *use
 		"join": strings.Join,
 		"add":  func(a, b int) int { return a + b },
 		"mul":  func(a, b int) int { return a * b },
+		"sumf": func(a, b float64) float64 { return a + b },
 		"countAdmins": func(items []users.User) int {
 			total := 0
 			for _, item := range items {
@@ -99,6 +102,7 @@ func New(cfgManager *config.Manager, authService *auth.Service, userService *use
 	mux.HandleFunc("/admin/subscriptions/update", s.handleSubscriptionProfileUpdate)
 	mux.HandleFunc("/admin/subscriptions/delete", s.handleSubscriptionProfileDelete)
 	mux.HandleFunc("/admin/audit", s.handleAdminAudit)
+	mux.HandleFunc("/admin/audit/users/search", s.handleAdminAuditUserSearch)
 	mux.HandleFunc("/admin/settings", s.handleAdminSettings)
 	mux.HandleFunc("/admin/settings/save", s.handleSettingsSave)
 	mux.HandleFunc("/admin/logs", s.handleAdminLogs)
@@ -534,6 +538,7 @@ func (s *Server) handleNodeAPIAccess(w http.ResponseWriter, r *http.Request) {
 			SourceIP   string `json:"source_ip"`
 			Target     string `json:"target"`
 			TargetHost string `json:"target_host"`
+			TargetIP   string `json:"target_ip"`
 			TargetPort string `json:"target_port"`
 			Network    string `json:"network"`
 			Status     string `json:"status"`
@@ -551,15 +556,17 @@ func (s *Server) handleNodeAPIAccess(w http.ResponseWriter, r *http.Request) {
 		if recordTime == "" {
 			recordTime = timeNowString()
 		}
+		targetHost, targetIP, targetPort, network := normalizeAccessPayload(row.TargetHost, row.TargetIP, row.TargetPort, row.Network, row.Target)
 		records = append(records, audit.AccessRecord{
 			Time:       recordTime,
 			UserEmail:  row.UserEmail,
 			NodeName:   node.Name,
 			SourceIP:   row.SourceIP,
 			Target:     row.Target,
-			TargetHost: row.TargetHost,
-			TargetPort: row.TargetPort,
-			Network:    row.Network,
+			TargetHost: targetHost,
+			TargetIP:   targetIP,
+			TargetPort: targetPort,
+			Network:    network,
 			Status:     row.Status,
 			Detour:     row.Detour,
 		})
@@ -578,6 +585,7 @@ func (s *Server) handleAdminDashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	total, archived, admins, recentLogins := s.userService.Stats()
+	overview := s.auditService.Overview()
 	_ = s.tmpl.ExecuteTemplate(w, "admin_dashboard.gohtml", map[string]any{
 		"Title":          "身份控制台",
 		"CurrentAdmin":   session.Email,
@@ -587,6 +595,8 @@ func (s *Server) handleAdminDashboard(w http.ResponseWriter, r *http.Request) {
 		"ArchivedUsers":  archived,
 		"AdminUsers":     admins,
 		"RecentLogins":   recentLogins,
+		"Overview":       overview,
+		"NodeTraffic":    s.auditService.NodeTraffic(8),
 	})
 }
 
@@ -1111,19 +1121,68 @@ func (s *Server) handleAdminAudit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	overview := s.auditService.Overview()
+	filter := parseAuditFilter(r)
+	trafficRows := s.auditService.TrafficRecords(filter.UserEmail, filter.Start, filter.End, 0)
+	accessRows := s.auditService.AccessRecords(filter.UserEmail, filter.Start, filter.End, filter.TargetKind, 0)
+	trafficViewRows := buildTrafficAuditRows(trafficRows)
+	accessViewRows := buildAccessAuditRows(accessRows)
+	if filter.View == "access" && filter.Query != "" {
+		accessViewRows = filterAccessAuditRows(accessViewRows, filter.Query)
+	}
+	selectedUserLabel := "全部用户"
+	if filter.UserEmail != "" {
+		selectedUserLabel = filter.UserEmail
+		if user := s.userService.FindByEmail(filter.UserEmail); user != nil {
+			selectedUserLabel = fmt.Sprintf("%s · %s", user.UserName, user.Email)
+		}
+	}
+	tabURLs := buildAuditTabURLs(filter)
+	kindURLs := buildAccessTargetKindURLs(filter)
 	_ = s.tmpl.ExecuteTemplate(w, "admin_audit.gohtml", map[string]any{
-		"Title":                "审计",
-		"CurrentAdmin":         session.Email,
-		"SidebarSection":       "audit",
-		"Now":                  "now",
-		"Overview":             overview,
-		"RecentTraffic":        s.auditService.RecentTraffic(10),
-		"NodeTraffic":          s.auditService.NodeTraffic(8),
-		"RecentAccessRecords":  s.auditService.RecentAccessRecords(10),
-		"RecentOnlineSessions": s.auditService.RecentOnlineSessions(10),
-		"RecentNodeAudit":      s.auditService.RecentNodeAudit(10),
-		"RecentAuditLogs":      s.auditService.List(),
+		"Title":            "审计",
+		"CurrentAdmin":     session.Email,
+		"SidebarSection":   "audit",
+		"Now":              "now",
+		"Filter":           filter,
+		"SelectedUser":     selectedUserLabel,
+		"TrafficRecords":   trafficViewRows,
+		"AccessRecords":    accessViewRows,
+		"TrafficCount":     len(trafficViewRows),
+		"AccessLogCount":   len(accessViewRows),
+		"TrafficTotalMB":   sumTrafficAuditRows(trafficViewRows),
+		"TrafficTabURL":    tabURLs["traffic"],
+		"AccessTabURL":     tabURLs["access"],
+		"AccessKindAllURL": kindURLs["all"],
+		"AccessKindDomainURL": kindURLs["domain"],
+		"AccessKindIPURL":  kindURLs["ip"],
+	})
+}
+
+func (s *Server) handleAdminAuditUserSearch(w http.ResponseWriter, r *http.Request) {
+	_, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	if len([]rune(query)) < 2 {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"items": []map[string]any{},
+		})
+		return
+	}
+
+	items := s.userService.SearchByEmail(query, 20)
+	payload := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		payload = append(payload, map[string]any{
+			"email":     item.Email,
+			"user_name": item.UserName,
+			"label":     auditUserLabel(item),
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": payload,
 	})
 }
 
@@ -1391,4 +1450,372 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 
 func timeNowString() string {
 	return time.Now().Format("2006-01-02 15:04:05")
+}
+
+type auditFilterView struct {
+	UserEmail  string
+	View       string
+	Range      string
+	TargetKind string
+	Query      string
+	From       string
+	To         string
+	RangeLabel string
+	Start      time.Time
+	End        time.Time
+}
+
+type auditUserOptionView struct {
+	Email    string
+	UserName string
+	Status   string
+	Selected bool
+}
+
+type trafficAuditRowView struct {
+	Time         string
+	UserEmail    string
+	NodeName     string
+	UploadMB     float64
+	DownloadMB   float64
+	TotalMB      float64
+	RequestCount int
+}
+
+type accessAuditRowView struct {
+	Time         string
+	UserEmail    string
+	NodeName     string
+	TargetDomain string
+	TargetIP     string
+	TargetPort   string
+	Network      string
+	Status       string
+}
+
+func parseAuditFilter(r *http.Request) auditFilterView {
+	filter := auditFilterView{
+		UserEmail:  strings.TrimSpace(r.URL.Query().Get("user")),
+		View:       strings.ToLower(strings.TrimSpace(r.URL.Query().Get("view"))),
+		Range:      strings.ToLower(strings.TrimSpace(r.URL.Query().Get("range"))),
+		TargetKind: strings.ToLower(strings.TrimSpace(r.URL.Query().Get("target_kind"))),
+		Query:      strings.TrimSpace(r.URL.Query().Get("q")),
+		From:       strings.TrimSpace(r.URL.Query().Get("from")),
+		To:         strings.TrimSpace(r.URL.Query().Get("to")),
+	}
+	if filter.View != "access" {
+		filter.View = "traffic"
+	}
+	switch filter.TargetKind {
+	case "", "all", "domain", "ip":
+	default:
+		filter.TargetKind = "all"
+	}
+	if filter.TargetKind == "" {
+		filter.TargetKind = "all"
+	}
+	switch filter.Range {
+	case "1d", "7d", "1m", "custom":
+	default:
+		filter.Range = "7d"
+	}
+	filter.Start, filter.End, filter.RangeLabel = resolveAuditRange(filter.Range, filter.From, filter.To, time.Now())
+	return filter
+}
+
+func buildAuditUserOptions(items []users.User, selectedEmail string) []auditUserOptionView {
+	sort.Slice(items, func(i, j int) bool {
+		return strings.ToLower(items[i].Email) < strings.ToLower(items[j].Email)
+	})
+
+	selectedEmail = strings.TrimSpace(selectedEmail)
+	seen := map[string]struct{}{}
+	out := make([]auditUserOptionView, 0, len(items))
+	for _, item := range items {
+		email := strings.TrimSpace(item.Email)
+		if email == "" {
+			continue
+		}
+		key := strings.ToLower(email)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, auditUserOptionView{
+			Email:    email,
+			UserName: item.UserName,
+			Status:   item.Status,
+			Selected: strings.EqualFold(email, selectedEmail),
+		})
+	}
+	return out
+}
+
+func auditUserLabel(user users.User) string {
+	if strings.TrimSpace(user.UserName) == "" {
+		return strings.TrimSpace(user.Email)
+	}
+	return fmt.Sprintf("%s · %s", strings.TrimSpace(user.UserName), strings.TrimSpace(user.Email))
+}
+
+func resolveAuditRange(rangeKey, fromRaw, toRaw string, now time.Time) (time.Time, time.Time, string) {
+	loc := time.Local
+	todayStart := time.Date(now.In(loc).Year(), now.In(loc).Month(), now.In(loc).Day(), 0, 0, 0, 0, loc)
+
+	switch rangeKey {
+	case "1d":
+		return todayStart, todayStart.AddDate(0, 0, 1), "1D"
+	case "1m":
+		return todayStart.AddDate(0, -1, 0), todayStart.AddDate(0, 0, 1), "1月"
+	case "custom":
+		startDate, _ := parseAuditDate(fromRaw)
+		endDate, _ := parseAuditDate(toRaw)
+		if !startDate.IsZero() && !endDate.IsZero() && endDate.Before(startDate) {
+			startDate, endDate = endDate, startDate
+		}
+		var endExclusive time.Time
+		if !endDate.IsZero() {
+			endExclusive = endDate.AddDate(0, 0, 1)
+		}
+		return startDate, endExclusive, auditCustomRangeLabel(fromRaw, toRaw)
+	case "7d":
+		fallthrough
+	default:
+		return todayStart.AddDate(0, 0, -6), todayStart.AddDate(0, 0, 1), "7D"
+	}
+}
+
+func parseAuditDate(raw string) (time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, nil
+	}
+	return time.ParseInLocation("2006-01-02", raw, time.Local)
+}
+
+func auditCustomRangeLabel(fromRaw, toRaw string) string {
+	fromRaw = strings.TrimSpace(fromRaw)
+	toRaw = strings.TrimSpace(toRaw)
+	switch {
+	case fromRaw != "" && toRaw != "":
+		return fmt.Sprintf("%s 至 %s", fromRaw, toRaw)
+	case fromRaw != "":
+		return fmt.Sprintf("%s 之后", fromRaw)
+	case toRaw != "":
+		return fmt.Sprintf("%s 之前", toRaw)
+	default:
+		return "自定义时间"
+	}
+}
+
+func buildAuditTabURLs(filter auditFilterView) map[string]string {
+	views := []string{"traffic", "access"}
+	out := make(map[string]string, len(views))
+	for _, view := range views {
+		values := url.Values{}
+		if filter.UserEmail != "" {
+			values.Set("user", filter.UserEmail)
+		}
+		if filter.Range != "" {
+			values.Set("range", filter.Range)
+		}
+			if filter.TargetKind != "" {
+				values.Set("target_kind", filter.TargetKind)
+			}
+			if filter.From != "" {
+				values.Set("from", filter.From)
+		}
+			if filter.To != "" {
+				values.Set("to", filter.To)
+			}
+			if view == "access" && filter.Query != "" {
+				values.Set("q", filter.Query)
+			}
+			values.Set("view", view)
+			out[view] = "/admin/audit?" + values.Encode()
+		}
+	return out
+}
+
+func buildAccessTargetKindURLs(filter auditFilterView) map[string]string {
+	kinds := []string{"all", "domain", "ip"}
+	out := make(map[string]string, len(kinds))
+	for _, kind := range kinds {
+		values := url.Values{}
+		if filter.UserEmail != "" {
+			values.Set("user", filter.UserEmail)
+		}
+		if filter.Range != "" {
+			values.Set("range", filter.Range)
+		}
+		if filter.From != "" {
+			values.Set("from", filter.From)
+		}
+		if filter.To != "" {
+			values.Set("to", filter.To)
+		}
+		if filter.Query != "" {
+			values.Set("q", filter.Query)
+		}
+		values.Set("view", "access")
+		values.Set("target_kind", kind)
+		out[kind] = "/admin/audit?" + values.Encode()
+	}
+	return out
+}
+
+func buildTrafficAuditRows(rows []audit.TrafficRecord) []trafficAuditRowView {
+	out := make([]trafficAuditRowView, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, trafficAuditRowView{
+			Time:         row.Time,
+			UserEmail:    row.UserEmail,
+			NodeName:     row.NodeName,
+			UploadMB:     row.UploadMB,
+			DownloadMB:   row.DownloadMB,
+			TotalMB:      row.UploadMB + row.DownloadMB,
+			RequestCount: row.RequestCount,
+		})
+	}
+	return out
+}
+
+func buildAccessAuditRows(rows []audit.AccessRecord) []accessAuditRowView {
+	out := make([]accessAuditRowView, 0, len(rows))
+	for _, row := range rows {
+		targetDomain, targetIP := splitAuditTarget(row.TargetHost, row.TargetIP, row.Target)
+		out = append(out, accessAuditRowView{
+			Time:         row.Time,
+			UserEmail:    row.UserEmail,
+			NodeName:     row.NodeName,
+			TargetDomain: targetDomain,
+			TargetIP:     targetIP,
+			TargetPort:   row.TargetPort,
+			Network:      row.Network,
+			Status:       row.Status,
+		})
+	}
+	return out
+}
+
+func filterAccessAuditRows(rows []accessAuditRowView, query string) []accessAuditRowView {
+	query = strings.ToLower(strings.TrimSpace(query))
+	if query == "" {
+		return rows
+	}
+	out := make([]accessAuditRowView, 0, len(rows))
+	for _, row := range rows {
+		if containsAuditSearch(row.Time, query) ||
+			containsAuditSearch(row.UserEmail, query) ||
+			containsAuditSearch(row.NodeName, query) ||
+			containsAuditSearch(row.TargetDomain, query) ||
+			containsAuditSearch(row.TargetIP, query) ||
+			containsAuditSearch(row.TargetPort, query) ||
+			containsAuditSearch(row.Network, query) ||
+			containsAuditSearch(row.Status, query) {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+func containsAuditSearch(value, query string) bool {
+	return strings.Contains(strings.ToLower(strings.TrimSpace(value)), query)
+}
+
+func sumTrafficAuditRows(rows []trafficAuditRowView) float64 {
+	var total float64
+	for _, row := range rows {
+		total += row.TotalMB
+	}
+	return total
+}
+
+func splitAuditTarget(targetHost, targetIP, rawTarget string) (domain string, ip string) {
+	targetHost = strings.TrimSpace(targetHost)
+	targetIP = strings.TrimSpace(targetIP)
+	if targetHost == "" && targetIP == "" {
+		targetHost, targetIP, _, _ = parseAuditRawTarget(rawTarget)
+	}
+	if targetHost == "" && targetIP == "" {
+		return "-", "-"
+	}
+	if targetHost != "" {
+		return targetHost, valueOrDash(targetIP)
+	}
+	return "-", valueOrDash(targetIP)
+}
+
+func parseAuditRawTarget(rawTarget string) (host, ip, port, network string) {
+	rawTarget = strings.TrimSpace(rawTarget)
+	if rawTarget == "" {
+		return "", "", "", ""
+	}
+	if parsed, err := url.Parse(rawTarget); err == nil && parsed.Host != "" {
+		host, ip = splitAuditTargetHost(parsed.Hostname())
+		return host, ip, parsed.Port(), strings.ToUpper(parsed.Scheme)
+	}
+	if idx := strings.Index(rawTarget, ":"); idx > 0 {
+		prefix := strings.ToLower(rawTarget[:idx])
+		switch prefix {
+		case "tcp", "udp", "unix":
+			network = strings.ToUpper(prefix)
+			rawTarget = rawTarget[idx+1:]
+		}
+	}
+	hostValue, port, err := net.SplitHostPort(rawTarget)
+	if err == nil {
+		host, ip = splitAuditTargetHost(strings.Trim(hostValue, "[]"))
+		return host, ip, port, network
+	}
+	host, ip = splitAuditTargetHost(rawTarget)
+	return host, ip, "", network
+}
+
+func normalizeAccessPayload(targetHost, targetIP, targetPort, network, rawTarget string) (string, string, string, string) {
+	targetHost = strings.TrimSpace(targetHost)
+	targetIP = strings.TrimSpace(targetIP)
+	targetPort = strings.TrimSpace(targetPort)
+	network = strings.TrimSpace(network)
+	if targetHost != "" && targetIP == "" {
+		if host, ip := splitAuditTargetHost(targetHost); ip != "" {
+			targetHost = host
+			targetIP = ip
+		}
+	}
+	if targetHost == "" || targetIP == "" || targetPort == "" || network == "" {
+		host, ip, port, parsedNetwork := parseAuditRawTarget(rawTarget)
+		if targetHost == "" {
+			targetHost = host
+		}
+		if targetIP == "" {
+			targetIP = ip
+		}
+		if targetPort == "" {
+			targetPort = port
+		}
+		if network == "" {
+			network = strings.ToLower(parsedNetwork)
+		}
+	}
+	return targetHost, targetIP, targetPort, network
+}
+
+func splitAuditTargetHost(value string) (host string, ip string) {
+	value = strings.Trim(strings.TrimSpace(value), "[]")
+	if value == "" {
+		return "", ""
+	}
+	if parsed := net.ParseIP(value); parsed != nil {
+		return "", value
+	}
+	return value, ""
+}
+
+func valueOrDash(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "-"
+	}
+	return value
 }

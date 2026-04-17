@@ -149,6 +149,9 @@
       gap: 16px;
       margin-bottom: 20px;
     }
+    .stats.audit-stats {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
     .stat {
       background: var(--panel);
       border: 1px solid var(--line);
@@ -197,6 +200,11 @@
       color: var(--muted);
       font-size: 13px;
     }
+    .card-head p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
     .list {
       padding: 8px 20px 12px;
       display: grid;
@@ -236,8 +244,56 @@
       background: #16a34a;
       display: inline-block;
     }
+    .table-wrap {
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    th, td {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+      font-size: 14px;
+    }
+    th {
+      color: var(--muted);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      background: #fbfcfd;
+    }
+    tr:last-child td {
+      border-bottom: 0;
+    }
+    .badge {
+      display: inline-flex;
+      padding: 5px 8px;
+      border-radius: 999px;
+      background: rgba(17, 24, 39, 0.06);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .stack {
+      display: grid;
+      gap: 16px;
+    }
+    .section-title {
+      margin: 0 0 12px;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
     @media (max-width: 1080px) {
       .stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .stats.audit-stats {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
       .grid {
@@ -258,9 +314,15 @@
       .stats {
         grid-template-columns: 1fr;
       }
+      .stats.audit-stats {
+        grid-template-columns: 1fr;
+      }
       .topbar {
         flex-direction: column;
         align-items: flex-start;
+      }
+      table {
+        min-width: 620px;
       }
     }
   </style>
@@ -316,43 +378,101 @@
       </div>
     </section>
 
+    <p class="section-title">流量概览</p>
+    <section class="stats audit-stats">
+      <div class="stat">
+        <span>今日流量</span>
+        <strong>{{ printf "%.0f MB" .Overview.TodayMB }}</strong>
+      </div>
+      <div class="stat">
+        <span>历史流量</span>
+        <strong>{{ printf "%.0f MB" .Overview.HistoryMB }}</strong>
+      </div>
+      <div class="stat">
+        <span>累计流量</span>
+        <strong>{{ printf "%.0f MB" .Overview.TotalMB }}</strong>
+      </div>
+      <div class="stat">
+        <span>活跃用户</span>
+        <strong>{{ .Overview.ActiveUsers }}</strong>
+      </div>
+      <div class="stat">
+        <span>活跃节点</span>
+        <strong>{{ .Overview.ActiveNodes }}</strong>
+      </div>
+    </section>
+
     <section class="grid">
       <div class="card">
         <div class="card-head">
-          <h2>运行状态</h2>
-          <span>{{ .Now }}</span>
+          <div>
+            <h2>节点流量排行</h2>
+            <p>按当前审计记录聚合的节点流量消耗。</p>
+          </div>
+          <span>审计</span>
         </div>
-        <div class="status"><span class="dot"></span> LDAP 正常</div>
-        <div class="status"><span class="dot"></span> OIDC 正常</div>
-        <div class="status"><span class="dot"></span> 同步任务正常</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>节点</th>
+                <th>总流量</th>
+                <th>请求数</th>
+                <th>活跃用户</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{ range .NodeTraffic }}
+              <tr>
+                <td>{{ .NodeName }}</td>
+                <td><span class="badge">{{ printf "%.0f MB" .TotalMB }}</span></td>
+                <td>{{ .RequestCount }}</td>
+                <td>{{ .ActiveUsers }}</td>
+              </tr>
+              {{ end }}
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      <div class="card">
-        <div class="card-head">
-          <h2>最近事件</h2>
-          <span>系统</span>
+      <div class="stack">
+        <div class="card">
+          <div class="card-head">
+            <h2>运行状态</h2>
+            <span>{{ .Now }}</span>
+          </div>
+          <div class="status"><span class="dot"></span> LDAP 正常</div>
+          <div class="status"><span class="dot"></span> OIDC 正常</div>
+          <div class="status"><span class="dot"></span> 同步任务正常</div>
         </div>
-        <div class="list">
-          <div class="item">
-            <div>
-              <strong>同步完成</strong>
-              <span>目录同步正常结束</span>
-            </div>
-            <span>{{ .Now }}</span>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>最近事件</h2>
+            <span>系统</span>
           </div>
-          <div class="item">
-            <div>
-              <strong>用户归档</strong>
-              <span>归档用户后释放邮箱</span>
+          <div class="list">
+            <div class="item">
+              <div>
+                <strong>同步完成</strong>
+                <span>目录同步正常结束</span>
+              </div>
+              <span>{{ .Now }}</span>
             </div>
-            <span>{{ .Now }}</span>
-          </div>
-          <div class="item">
-            <div>
-              <strong>SSO 登录成功</strong>
-              <span>OIDC 回调正常</span>
+            <div class="item">
+              <div>
+                <strong>用户归档</strong>
+                <span>归档用户后释放邮箱</span>
+              </div>
+              <span>{{ .Now }}</span>
             </div>
-            <span>{{ .Now }}</span>
+            <div class="item">
+              <div>
+                <strong>SSO 登录成功</strong>
+                <span>OIDC 回调正常</span>
+              </div>
+              <span>{{ .Now }}</span>
+            </div>
           </div>
         </div>
       </div>

@@ -190,7 +190,8 @@ func TestAccessLogCollectorCollect(t *testing.T) {
 	cursorPath := filepath.Join(dir, "access.cursor")
 	content := "" +
 		"2026/04/17 20:01:02.000001 from 1.1.1.1:52344 accepted tcp:chat.openai.com:443 [inbound-main >> direct] email: alice@company.com\n" +
-		"2026/04/17 20:01:03.000001 from 1.1.1.1:52345 accepted tcp:github.com:443 [inbound-main >> direct] email: alice@company.com\n"
+		"2026/04/17 20:01:03.000001 from 1.1.1.1:52345 accepted tcp:github.com:443 [inbound-main >> direct] email: alice@company.com\n" +
+		"2026/04/17 20:01:04.000001 from 1.1.1.1:52346 accepted udp:8.8.8.8:53 [inbound-main >> direct] email: alice@company.com\n"
 	if err := os.WriteFile(logPath, []byte(content), 0o644); err != nil {
 		t.Fatalf("write log fixture: %v", err)
 	}
@@ -200,11 +201,17 @@ func TestAccessLogCollectorCollect(t *testing.T) {
 	if err != nil {
 		t.Fatalf("collect access log: %v", err)
 	}
-	if len(records) != 2 {
-		t.Fatalf("expected 2 access records, got %+v", records)
+	if len(records) != 3 {
+		t.Fatalf("expected 3 access records, got %+v", records)
 	}
 	if records[0].TargetHost != "chat.openai.com" || records[0].TargetPort != "443" {
 		t.Fatalf("unexpected first access record: %+v", records[0])
+	}
+	if records[0].TargetIP != "" {
+		t.Fatalf("expected domain target to keep empty target ip, got %+v", records[0])
+	}
+	if records[2].TargetIP != "8.8.8.8" || records[2].TargetHost != "" || records[2].TargetPort != "53" {
+		t.Fatalf("unexpected ip access record: %+v", records[2])
 	}
 
 	records, err = collector.Collect()

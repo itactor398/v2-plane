@@ -2,6 +2,8 @@ package audit
 
 import (
 	"fmt"
+	"net"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -45,6 +47,16 @@ type Overview struct {
 	RequestCount int
 }
 
+type UserActivitySummary struct {
+	UploadMB      float64
+	DownloadMB    float64
+	TotalMB       float64
+	RequestCount  int
+	ActiveNodes   int
+	AccessRecords int
+	TargetHosts   int
+}
+
 type TrafficSummaryRow struct {
 	NodeName     string
 	TotalMB      float64
@@ -77,6 +89,7 @@ type AccessRecord struct {
 	SourceIP   string `json:"source_ip"`
 	Target     string `json:"target"`
 	TargetHost string `json:"target_host"`
+	TargetIP   string `json:"target_ip"`
 	TargetPort string `json:"target_port"`
 	Network    string `json:"network"`
 	Status     string `json:"status"`
@@ -116,6 +129,7 @@ func NewService(store storage.Store) *Service {
 		},
 		accessRecords: []AccessRecord{
 			{Time: now.Add(-4 * time.Minute).Format("2006-01-02 15:04:05"), UserEmail: "alice@company.com", NodeName: "上海 IEPL 01", SourceIP: "10.0.1.25", Target: "tcp:chat.openai.com:443", TargetHost: "chat.openai.com", TargetPort: "443", Network: "tcp", Status: "accepted", Detour: "inbound-main >> direct"},
+			{Time: now.Add(-9 * time.Minute).Format("2006-01-02 15:04:05"), UserEmail: "alice@company.com", NodeName: "香港 BGP 02", SourceIP: "10.0.1.25", Target: "udp:8.8.8.8:53", TargetIP: "8.8.8.8", TargetPort: "53", Network: "udp", Status: "accepted", Detour: "inbound-main >> direct"},
 		},
 	}
 	_ = s.load()
@@ -199,6 +213,9 @@ func (s *Service) AppendAccessRecords(records []AccessRecord) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for i := range records {
+		normalizeAccessRecord(&records[i])
+	}
 	s.accessRecords = append(records, s.accessRecords...)
 	_ = s.saveLocked()
 }
@@ -228,44 +245,66 @@ func (s *Service) RecentNodeAudit(limit int) []NodeAuditEvent {
 func (s *Service) RecentAccessRecords(limit int) []AccessRecord {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if limit <= 0 || limit > len(s.accessRecords) {
-		limit = len(s.accessRecords)
-	}
-	out := make([]AccessRecord, limit)
-	copy(out, s.accessRecords[:limit])
-	return out
+	return filterAccessRecords(s.accessRecords, "", time.Time{}, time.Time{}, "", limit)
 }
 
 func (s *Service) RecentTraffic(limit int) []TrafficRecord {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	if limit <= 0 || limit > len(s.traffic) {
-		limit = len(s.traffic)
-	}
-	out := make([]TrafficRecord, limit)
-	copy(out, s.traffic[:limit])
-	return out
+	return filterTrafficRecords(s.traffic, "", time.Time{}, time.Time{}, limit)
 }
 
 func (s *Service) RecentTrafficByUser(email string, limit int) []TrafficRecord {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	email = strings.ToLower(strings.TrimSpace(email))
-	out := make([]TrafficRecord, 0, limit)
-	for _, row := range s.traffic {
-		if email != "" && !strings.EqualFold(row.UserEmail, email) {
-			continue
-		}
-		out = append(out, row)
-		if limit > 0 && len(out) >= limit {
-			break
-		}
-	}
-	return out
+	return filterTrafficRecords(s.traffic, email, time.Time{}, time.Time{}, limit)
 }
 
 func (s *Service) SummaryForUser(email string) TrafficSummary {
 	return summarizeTraffic(s.RecentTrafficByUser(email, 0))
+}
+
+func (s *Service) TrafficRecords(email string, start, end time.Time, limit int) []TrafficRecord {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return filterTrafficRecords(s.traffic, email, start, end, limit)
+}
+
+func (s *Service) AccessRecords(email string, start, end time.Time, targetKind string, limit int) []AccessRecord {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return filterAccessRecords(s.accessRecords, email, start, end, targetKind, limit)
+}
+
+func (s *Service) UserActivity(email string, start, end time.Time) UserActivitySummary {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	trafficRows := filterTrafficRecords(s.traffic, email, start, end, 0)
+	accessRows := filterAccessRecords(s.accessRecords, email, start, end, "", 0)
+
+	summary := UserActivitySummary{
+		AccessRecords: len(accessRows),
+	}
+	activeNodes := map[string]struct{}{}
+	for _, row := range trafficRows {
+		summary.UploadMB += row.UploadMB
+		summary.DownloadMB += row.DownloadMB
+		summary.TotalMB += row.UploadMB + row.DownloadMB
+		summary.RequestCount += row.RequestCount
+		activeNodes[row.NodeName] = struct{}{}
+	}
+	summary.ActiveNodes = len(activeNodes)
+
+	targetHosts := map[string]struct{}{}
+	for _, row := range accessRows {
+		target := accessSummaryTarget(row)
+		if target != "" {
+			targetHosts[target] = struct{}{}
+		}
+	}
+	summary.TargetHosts = len(targetHosts)
+	return summary
 }
 
 func (s *Service) Overview() Overview {
@@ -340,6 +379,17 @@ func (s *Service) load() error {
 	if err := s.store.Load("access_records", &s.accessRecords); err != nil && err != storage.ErrNotFound {
 		return err
 	}
+	changed := false
+	for i := range s.accessRecords {
+		before := s.accessRecords[i]
+		normalizeAccessRecord(&s.accessRecords[i])
+		if s.accessRecords[i] != before {
+			changed = true
+		}
+	}
+	if changed {
+		_ = s.saveLocked()
+	}
 	return nil
 }
 
@@ -390,4 +440,155 @@ func sameDay(a, b time.Time) bool {
 	ay, am, ad := a.Date()
 	by, bm, bd := b.Date()
 	return ay == by && am == bm && ad == bd
+}
+
+func accessSummaryTarget(row AccessRecord) string {
+	if value := strings.TrimSpace(row.TargetHost); value != "" {
+		return value
+	}
+	if value := strings.TrimSpace(row.TargetIP); value != "" {
+		return value
+	}
+	normalized := row
+	normalizeAccessRecord(&normalized)
+	if value := strings.TrimSpace(normalized.TargetHost); value != "" {
+		return value
+	}
+	return strings.TrimSpace(normalized.TargetIP)
+}
+
+func filterTrafficRecords(rows []TrafficRecord, email string, start, end time.Time, limit int) []TrafficRecord {
+	email = strings.ToLower(strings.TrimSpace(email))
+	out := make([]TrafficRecord, 0, len(rows))
+	for _, row := range rows {
+		if !matchesAuditRecord(row.UserEmail, row.Time, email, start, end) {
+			continue
+		}
+		out = append(out, row)
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
+	return out
+}
+
+func filterAccessRecords(rows []AccessRecord, email string, start, end time.Time, targetKind string, limit int) []AccessRecord {
+	email = strings.ToLower(strings.TrimSpace(email))
+	targetKind = strings.ToLower(strings.TrimSpace(targetKind))
+	out := make([]AccessRecord, 0, len(rows))
+	for _, row := range rows {
+		if !matchesAuditRecord(row.UserEmail, row.Time, email, start, end) {
+			continue
+		}
+		if !matchesAccessTargetKind(row, targetKind) {
+			continue
+		}
+		out = append(out, row)
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
+	return out
+}
+
+func matchesAuditRecord(recordEmail, recordTime, targetEmail string, start, end time.Time) bool {
+	if targetEmail != "" && !strings.EqualFold(recordEmail, targetEmail) {
+		return false
+	}
+	if start.IsZero() && end.IsZero() {
+		return true
+	}
+	parsed, err := time.ParseInLocation("2006-01-02 15:04:05", strings.TrimSpace(recordTime), time.Local)
+	if err != nil {
+		return false
+	}
+	if !start.IsZero() && parsed.Before(start) {
+		return false
+	}
+	if !end.IsZero() && !parsed.Before(end) {
+		return false
+	}
+	return true
+}
+
+func normalizeAccessRecord(record *AccessRecord) {
+	record.Target = strings.TrimSpace(record.Target)
+	record.TargetHost = strings.TrimSpace(record.TargetHost)
+	record.TargetIP = strings.TrimSpace(record.TargetIP)
+	record.TargetPort = strings.TrimSpace(record.TargetPort)
+	record.Network = strings.TrimSpace(record.Network)
+
+	if record.TargetHost != "" && record.TargetIP == "" {
+		if host, ip := splitStoredTargetHost(record.TargetHost); ip != "" {
+			record.TargetHost = host
+			record.TargetIP = ip
+		}
+	}
+	if record.TargetHost == "" || record.TargetIP == "" || record.TargetPort == "" || record.Network == "" {
+		host, ip, port, network := parseStoredTarget(record.Target)
+		if record.TargetHost == "" {
+			record.TargetHost = host
+		}
+		if record.TargetIP == "" {
+			record.TargetIP = ip
+		}
+		if record.TargetPort == "" {
+			record.TargetPort = port
+		}
+		if record.Network == "" {
+			record.Network = network
+		}
+	}
+}
+
+func matchesAccessTargetKind(row AccessRecord, targetKind string) bool {
+	normalized := row
+	normalizeAccessRecord(&normalized)
+	switch targetKind {
+	case "", "all":
+		return true
+	case "domain":
+		return strings.TrimSpace(normalized.TargetHost) != ""
+	case "ip":
+		return strings.TrimSpace(normalized.TargetIP) != "" && strings.TrimSpace(normalized.TargetHost) == ""
+	default:
+		return true
+	}
+}
+
+func splitStoredTargetHost(value string) (host string, ip string) {
+	value = strings.Trim(strings.TrimSpace(value), "[]")
+	if value == "" {
+		return "", ""
+	}
+	if parsed := net.ParseIP(value); parsed != nil {
+		return "", value
+	}
+	return value, ""
+}
+
+func parseStoredTarget(raw string) (host, ip, port, network string) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", "", "", ""
+	}
+	if parsed, err := url.Parse(raw); err == nil && parsed.Host != "" {
+		host, ip = splitStoredTargetHost(parsed.Hostname())
+		return host, ip, parsed.Port(), strings.TrimSpace(parsed.Scheme)
+	}
+	if idx := strings.Index(raw, ":"); idx > 0 {
+		prefix := strings.ToLower(raw[:idx])
+		switch prefix {
+		case "tcp", "udp", "unix":
+			network = prefix
+			raw = raw[idx+1:]
+		}
+	}
+	hostValue, port, err := net.SplitHostPort(raw)
+	if err == nil {
+		host, ip = splitStoredTargetHost(strings.Trim(hostValue, "[]"))
+		return host, ip, port, network
+	}
+	host, ip = splitStoredTargetHost(raw)
+	return host, ip, "", network
 }

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -69,6 +70,31 @@ func (s *Service) List() []User {
 	defer s.mu.RUnlock()
 	out := make([]User, len(s.users))
 	copy(out, s.users)
+	return out
+}
+
+func (s *Service) SearchByEmail(query string, limit int) []User {
+	query = strings.ToLower(strings.TrimSpace(query))
+	if query == "" {
+		return nil
+	}
+
+	items := s.List()
+	out := make([]User, 0, len(items))
+	for _, user := range items {
+		if !strings.Contains(strings.ToLower(strings.TrimSpace(user.Email)), query) {
+			continue
+		}
+		out = append(out, user)
+	}
+
+	sort.Slice(out, func(i, j int) bool {
+		return strings.ToLower(out[i].Email) < strings.ToLower(out[j].Email)
+	})
+
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
 	return out
 }
 

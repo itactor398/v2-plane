@@ -6,89 +6,583 @@
   <title>{{ .Title }}</title>
   <style>
     :root {
-      --bg:#f5f6f8; --panel:#fff; --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb; --soft:#f3f4f6;
-      --shadow:0 14px 34px rgba(15,23,42,.06);
+      --bg: #eef1f5;
+      --panel: #ffffff;
+      --ink: #1f2937;
+      --muted: #5b6472;
+      --line: #cfd6df;
+      --line-strong: #b9c3cf;
+      --soft: #f7f9fb;
+      --accent: #295ea8;
+      --accent-soft: #eaf2ff;
+      --header: #f1f4f8;
+      --header-deep: #e5ebf3;
     }
-    * { box-sizing:border-box; }
-    body { margin:0; font-family:"Avenir Next","Segoe UI","PingFang SC","Noto Sans SC","Helvetica Neue",sans-serif; color:var(--ink); background:var(--bg); }
-    .sidebar { position:fixed; top:0; left:0; bottom:0; width:240px; padding:28px 18px; background:#fff; border-right:1px solid var(--line); }
-    .brand { margin-bottom:26px; padding:0 10px; font-size:14px; color:var(--muted); font-weight:600; text-transform:uppercase; }
-    .nav { display:grid; gap:6px; }
-    .nav-collapsible {
-      display:grid;
-      gap:6px;
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", "Helvetica Neue", sans-serif;
+      color: var(--ink);
+      background: var(--bg);
     }
-    .nav-collapsible summary {
-      list-style:none;
+    .sidebar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: 240px;
+      padding: 28px 18px;
+      background: #fff;
+      border-right: 1px solid var(--line);
     }
-    .nav-collapsible summary::-webkit-details-marker {
-      display:none;
+    .brand {
+      margin-bottom: 26px;
+      padding: 0 10px;
+      font-size: 14px;
+      color: var(--muted);
+      font-weight: 600;
+      text-transform: uppercase;
     }
+    .nav { display: grid; gap: 6px; }
+    .nav-collapsible { display: grid; gap: 6px; }
+    .nav-collapsible summary { list-style: none; }
+    .nav-collapsible summary::-webkit-details-marker { display: none; }
     .nav-group {
-      display:flex;
-      align-items:center;
-      justify-content:space-between;
-      min-height:44px;
-      padding:0 12px;
-      color:var(--muted);
-      font-size:14px;
-      font-weight:600;
-      border-radius:12px;
-      cursor:pointer;
-      user-select:none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 44px;
+      padding: 0 12px;
+      color: var(--muted);
+      font-size: 14px;
+      font-weight: 600;
+      border-radius: 12px;
+      cursor: pointer;
+      user-select: none;
     }
     .nav-group:hover {
-      background:var(--soft);
-      color:var(--ink);
+      background: var(--soft);
+      color: var(--ink);
     }
     .nav-group::after {
-      content:"▸";
-      font-size:11px;
-      transition:transform .16s ease;
+      content: "▸";
+      font-size: 11px;
+      transition: transform 0.16s ease;
     }
-    .nav-collapsible[open] .nav-group::after {
-      transform:rotate(90deg);
-    }
-    .nav-submenu { display:grid; gap:6px; }
+    .nav-collapsible[open] .nav-group::after { transform: rotate(90deg); }
+    .nav-submenu { display: grid; gap: 6px; }
     .nav a.subnav {
-      margin-left:10px;
-      padding-left:18px;
-      min-height:40px;
-      font-size:13px;
+      margin-left: 10px;
+      padding-left: 18px;
+      min-height: 40px;
+      font-size: 13px;
     }
-    .nav a { display:flex; align-items:center; min-height:44px; padding:0 12px; border-radius:12px; text-decoration:none; color:var(--muted); font-size:14px; font-weight:600; }
-    .nav a.active { background:var(--soft); color:var(--ink); }
-    .content { margin-left:240px; min-height:100vh; padding:28px; }
-    .topbar { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-bottom:20px; }
-    .topbar h1 { margin:0; font-size:28px; letter-spacing:-.03em; }
-    .topbar p { margin:6px 0 0; color:var(--muted); font-size:14px; }
-    .topbar-actions { display:flex; gap:10px; }
-    .topbar-actions a { display:inline-flex; align-items:center; justify-content:center; min-height:40px; padding:0 14px; border-radius:12px; border:1px solid var(--line); background:#fff; color:var(--ink); text-decoration:none; font-size:14px; font-weight:600; }
-    .stats { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:16px; margin-bottom:16px; }
-    .stat { padding:18px 20px; border-radius:20px; background:#fff; border:1px solid var(--line); box-shadow:var(--shadow); }
-    .stat span { display:block; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; margin-bottom:8px; }
-    .stat strong { font-size:24px; letter-spacing:-.04em; }
-    .grid { display:grid; grid-template-columns:1.1fr .9fr; gap:16px; }
-    .card { background:var(--panel); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow); overflow:hidden; }
-    .card-head { padding:18px 20px; border-bottom:1px solid var(--line); }
-    .card-head h2 { margin:0; font-size:18px; }
-    .card-head p { margin:6px 0 0; color:var(--muted); font-size:13px; }
-    table { width:100%; border-collapse:collapse; }
-    th, td { padding:14px 16px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; font-size:14px; }
-    th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; background:#fbfcfd; }
-    tr:last-child td { border-bottom:0; }
-    .table-wrap { overflow-x:auto; }
-    .badge { display:inline-flex; padding:5px 8px; border-radius:999px; background:rgba(17,24,39,.06); color:var(--muted); font-size:12px; font-weight:700; }
-    @media (max-width: 1120px) {
-      .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
-      .grid { grid-template-columns:1fr; }
+    .nav a {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 12px;
+      text-decoration: none;
+      color: var(--muted);
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .nav a.active {
+      background: var(--soft);
+      color: var(--ink);
+    }
+    .content {
+      margin-left: 240px;
+      min-height: 100vh;
+      padding: 28px;
+    }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    .topbar h1 {
+      margin: 0;
+      font-size: 28px;
+      letter-spacing: -0.03em;
+    }
+    .topbar p {
+      margin: 6px 0 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .topbar-actions {
+      display: flex;
+      gap: 10px;
+    }
+    .topbar-actions a {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 36px;
+      padding: 0 14px;
+      border: 1px solid var(--line-strong);
+      background: var(--panel);
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .sheet {
+      background: var(--panel);
+      border: 1px solid var(--line-strong);
+      overflow: hidden;
+    }
+    .sheet-head {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--line);
+      background: var(--header);
+    }
+    .sheet-head h2 {
+      margin: 0;
+      font-size: 14px;
+      letter-spacing: 0.01em;
+    }
+    .sheet-head p {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .filter-box {
+      padding: 0;
+      margin-bottom: 0;
+    }
+    .filter-grid {
+      display: grid;
+      grid-template-columns: 260px 1fr auto;
+    }
+    .filter-cell {
+      min-height: 92px;
+      padding: 14px 16px;
+      border-right: 1px solid var(--line);
+      background: #fff;
+    }
+    .filter-cell:last-child {
+      border-right: 0;
+    }
+    .filter-label {
+      display: block;
+      margin-bottom: 10px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .filter-stack {
+      display: grid;
+      gap: 12px;
+    }
+    .picker {
+      position: relative;
+    }
+    .picker-trigger {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      min-height: 36px;
+      padding: 0 12px;
+      border: 1px solid var(--line-strong);
+      background: #fff;
+      color: var(--ink);
+      font-size: 13px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .picker-trigger::after {
+      content: "▾";
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .picker-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: rgba(15, 23, 42, 0.18);
+    }
+    .picker-modal.open {
+      display: flex;
+    }
+    .picker-dialog {
+      width: min(560px, 100%);
+      max-height: min(70vh, 640px);
+      border: 1px solid var(--line-strong);
+      background: #fff;
+      box-shadow: 0 18px 42px rgba(15, 23, 42, 0.18);
+      display: none;
+      overflow: hidden;
+    }
+    .picker-modal.open .picker-dialog {
+      display: block;
+    }
+    .picker-dialog-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line);
+      background: var(--header);
+    }
+    .picker-dialog-head strong {
+      font-size: 13px;
+      letter-spacing: 0.02em;
+    }
+    .picker-close {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 28px;
+      min-height: 28px;
+      border: 1px solid var(--line-strong);
+      background: #fff;
+      color: var(--muted);
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .picker-search {
+      padding: 10px;
+      border-bottom: 1px solid var(--line);
+      background: var(--soft);
+    }
+    .picker-search input {
+      width: 100%;
+      min-height: 34px;
+      padding: 0 10px;
+      border: 1px solid var(--line-strong);
+      background: #fff;
+      color: var(--ink);
+      font-size: 13px;
+    }
+    .picker-options {
+      max-height: 264px;
+      overflow-y: auto;
+    }
+    .picker-placeholder {
+      padding: 18px 12px;
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
+    }
+    .picker-option {
+      display: block;
+      width: 100%;
+      padding: 10px 12px;
+      border: 0;
+      border-bottom: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      font-size: 13px;
+      text-align: left;
+      cursor: pointer;
+    }
+    .picker-option:last-child {
+      border-bottom: 0;
+    }
+    .picker-option:hover,
+    .picker-option.active {
+      background: var(--accent-soft);
+    }
+    .filter-cell select,
+    .filter-cell input {
+      width: 100%;
+      min-height: 36px;
+      padding: 0 12px;
+      border: 1px solid var(--line-strong);
+      background: #fff;
+      color: var(--ink);
+      font-size: 13px;
+    }
+    .range-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .range-pills label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 34px;
+      padding: 0 12px;
+      border: 1px solid var(--line-strong);
+      background: var(--soft);
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .range-pills input {
+      width: auto;
+      min-height: 0;
+      padding: 0;
+      margin: 0;
+    }
+    .custom-range {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 220px));
+      gap: 10px;
+      align-items: end;
+    }
+    .custom-range-field {
+      display: grid;
+      gap: 6px;
+    }
+    .custom-range-field span {
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .filter-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 16px;
+      border-top: 1px solid var(--line);
+      background: var(--header);
+    }
+    .filter-summary {
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .button-row {
+      display: flex;
+      gap: 8px;
+    }
+    .button-row button,
+    .button-row a {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 34px;
+      padding: 0 14px;
+      border: 1px solid var(--line-strong);
+      background: #fff;
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .button-row button {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .tabbar {
+      display: flex;
+      align-items: stretch;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 0;
+      border-top: 1px solid var(--line);
+      background: var(--header);
+    }
+    .tabbar-left {
+      display: flex;
+      align-items: stretch;
+      gap: 0;
+    }
+    .tabbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+    }
+    .tabbar a.tab-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 38px;
+      padding: 0 16px;
+      border-right: 1px solid var(--line);
+      background: transparent;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .tabbar a.tab-link:last-child {
+      border-right: 0;
+    }
+    .tabbar a.tab-link.active {
+      background: #fff;
+      color: var(--ink);
+    }
+    .tabbar small {
+      margin-left: 8px;
+      opacity: 0.78;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .mini-tabs {
+      display: inline-flex;
+      border: 1px solid var(--line-strong);
+      background: #fff;
+    }
+    .mini-tabs a {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 28px;
+      padding: 0 10px;
+      border-right: 1px solid var(--line);
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .mini-tabs a:last-child {
+      border-right: 0;
+    }
+    .mini-tabs a.active {
+      background: var(--accent-soft);
+      color: var(--ink);
+    }
+    .mini-search {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .mini-search input {
+      width: 220px;
+      min-height: 30px;
+      padding: 0 10px;
+      border: 1px solid var(--line-strong);
+      background: #fff;
+      color: var(--ink);
+      font-size: 12px;
+    }
+    .mini-search button,
+    .mini-search a,
+    .metric-chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 30px;
+      padding: 0 10px;
+      border: 1px solid var(--line-strong);
+      background: #fff;
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .mini-search button {
+      cursor: pointer;
+    }
+    .metric-chip {
+      background: var(--soft);
+    }
+    .table-wrap {
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #fff;
+    }
+    th, td {
+      padding: 9px 12px;
+      border-right: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    th {
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      background: var(--header-deep);
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+    tr:last-child td {
+      border-bottom: 0;
+    }
+    tr td:last-child,
+    tr th:last-child {
+      border-right: 0;
+    }
+    .empty {
+      color: var(--muted);
+      text-align: center;
+      padding: 24px 16px;
+      white-space: normal;
+    }
+    @media (max-width: 1160px) {
+      .filter-grid {
+        grid-template-columns: 1fr;
+      }
+      .filter-cell {
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .filter-cell:last-child {
+        border-bottom: 0;
+      }
     }
     @media (max-width: 760px) {
-      .sidebar { position:static; width:auto; border-right:0; border-bottom:1px solid var(--line); }
-      .content { margin-left:0; padding:18px; }
-      .topbar { flex-direction:column; align-items:flex-start; }
-      .stats { grid-template-columns:1fr; }
-      table { min-width:760px; }
+      .sidebar {
+        position: static;
+        width: auto;
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .content {
+        margin-left: 0;
+        padding: 18px;
+      }
+      .topbar {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .custom-range {
+        grid-template-columns: 1fr;
+      }
+      .filter-footer {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .tabbar {
+        flex-wrap: wrap;
+        border-bottom: 1px solid var(--line-strong);
+      }
+      .tabbar-right {
+        width: 100%;
+        justify-content: flex-start;
+        border-top: 1px solid var(--line);
+      }
+      .picker-modal {
+        padding: 12px;
+      }
+      .mini-search input {
+        width: 180px;
+      }
+      table {
+        min-width: 840px;
+      }
     }
   </style>
 </head>
@@ -111,219 +605,314 @@
       <a class="{{ if eq .SidebarSection "logs" }}active{{ end }}" href="/admin/logs">日志</a>
     </nav>
   </aside>
+
   <main class="content">
     <div class="topbar">
       <div>
-        <h1>流量审计</h1>
+        <h1>用户审计</h1>
         <p>{{ .CurrentAdmin }}</p>
       </div>
-      <div class="topbar-actions"><a href="/logout">退出</a></div>
+      <div class="topbar-actions">
+        <a href="/admin/dashboard">返回仪表板</a>
+        <a href="/logout">退出</a>
+      </div>
     </div>
 
-    <section class="stats">
-      <div class="stat"><span>今日流量</span><strong>{{ printf "%.0f MB" .Overview.TodayMB }}</strong></div>
-      <div class="stat"><span>历史流量</span><strong>{{ printf "%.0f MB" .Overview.HistoryMB }}</strong></div>
-      <div class="stat"><span>累计流量</span><strong>{{ printf "%.0f MB" .Overview.TotalMB }}</strong></div>
-      <div class="stat"><span>活跃用户</span><strong>{{ .Overview.ActiveUsers }}</strong></div>
-      <div class="stat"><span>活跃节点</span><strong>{{ .Overview.ActiveNodes }}</strong></div>
-    </section>
-
-    <section class="grid">
-      <section class="card">
-        <div class="card-head">
-          <h2>最近流量记录</h2>
-          <p>借鉴 SSPanel-UIM 后台统计和流量视图的布局方式。</p>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>时间</th>
-                <th>用户</th>
-                <th>节点</th>
-                <th>上传</th>
-                <th>下载</th>
-                <th>请求数</th>
-                <th>来源</th>
-              </tr>
-            </thead>
-            <tbody>
-              {{ range .RecentTraffic }}
-              <tr>
-                <td>{{ .Time }}</td>
-                <td>{{ .UserEmail }}</td>
-                <td>{{ .NodeName }}</td>
-                <td>{{ printf "%.0f MB" .UploadMB }}</td>
-                <td>{{ printf "%.0f MB" .DownloadMB }}</td>
-                <td>{{ .RequestCount }}</td>
-                <td>{{ .Location }}</td>
-              </tr>
-              {{ end }}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section style="display:grid; gap:16px;">
-        <section class="card">
-          <div class="card-head">
-            <h2>节点流量排行</h2>
-            <p>按当前记录聚合的节点流量消耗。</p>
+    <section class="sheet filter-box">
+      <div class="sheet-head">
+        <h2>筛选条件</h2>
+      </div>
+      <form method="get" action="/admin/audit">
+        <input type="hidden" name="view" value="{{ .Filter.View }}">
+        {{ if and (eq .Filter.View "access") (.Filter.Query) }}
+        <input type="hidden" name="q" value="{{ .Filter.Query }}">
+        {{ end }}
+        <div class="filter-grid">
+          <div class="filter-cell">
+            <label class="filter-label" for="audit-user-trigger">用户筛选</label>
+            <div class="picker" id="audit-user-picker">
+              <input type="hidden" name="user" id="audit-user-value" value="{{ .Filter.UserEmail }}">
+              <button type="button" class="picker-trigger" id="audit-user-trigger">{{ .SelectedUser }}</button>
+              <div class="picker-modal" id="audit-user-modal">
+                <div class="picker-dialog">
+                  <div class="picker-dialog-head">
+                    <strong>选择用户</strong>
+                    <button type="button" class="picker-close" id="audit-user-close">×</button>
+                  </div>
+                  <div class="picker-search">
+                    <input type="search" id="audit-user-search" placeholder="按用户邮箱搜索">
+                  </div>
+                  <div class="picker-options" id="audit-user-options">
+                    <button type="button" class="picker-option {{ if eq .Filter.UserEmail "" }}active{{ end }}" data-email="" data-label="全部用户">全部用户</button>
+                    <div class="picker-placeholder" id="audit-user-placeholder">输入至少 2 个字符按邮箱搜索</div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>节点</th>
-                  <th>总流量</th>
-                  <th>请求数</th>
-                  <th>活跃用户</th>
-                </tr>
-              </thead>
-              <tbody>
-                {{ range .NodeTraffic }}
-                <tr>
-                  <td>{{ .NodeName }}</td>
-                  <td><span class="badge">{{ printf "%.0f MB" .TotalMB }}</span></td>
-                  <td>{{ .RequestCount }}</td>
-                  <td>{{ .ActiveUsers }}</td>
-                </tr>
-                {{ end }}
-              </tbody>
-            </table>
+
+          <div class="filter-cell">
+            <span class="filter-label">时间维度</span>
+            <div class="range-pills">
+              <label><input type="radio" name="range" value="1d" {{ if eq .Filter.Range "1d" }}checked{{ end }}> 1D</label>
+              <label><input type="radio" name="range" value="7d" {{ if eq .Filter.Range "7d" }}checked{{ end }}> 7D</label>
+              <label><input type="radio" name="range" value="1m" {{ if eq .Filter.Range "1m" }}checked{{ end }}> 1月</label>
+              <label><input type="radio" name="range" value="custom" {{ if eq .Filter.Range "custom" }}checked{{ end }}> 自定义</label>
+            </div>
+
+            <div class="custom-range">
+              <label class="custom-range-field">
+                <span>开始时间</span>
+                <input type="date" name="from" value="{{ .Filter.From }}">
+              </label>
+              <label class="custom-range-field">
+                <span>结束时间</span>
+                <input type="date" name="to" value="{{ .Filter.To }}">
+              </label>
+            </div>
           </div>
-        </section>
 
-        <section class="card">
-          <div class="card-head">
-            <h2>最近审计事件</h2>
-            <p>展示最近的后台操作和认证事件。</p>
+          <div class="filter-cell">
+            <label class="filter-label">操作</label>
+            <div class="filter-footer">
+              <div class="filter-summary">当前视图：{{ .SelectedUser }} / {{ .Filter.RangeLabel }}</div>
+              <div class="button-row">
+                <a href="/admin/audit?view={{ .Filter.View }}">重置</a>
+                <button type="submit">应用筛选</button>
+              </div>
+            </div>
           </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>时间</th>
-                  <th>事件</th>
-                  <th>结果</th>
-                  <th>说明</th>
-                </tr>
-              </thead>
-              <tbody>
-                {{ range .RecentAuditLogs }}
-                <tr>
-                  <td>{{ .Time }}</td>
-                  <td>{{ .EventType }}</td>
-                  <td>{{ .Result }}</td>
-                  <td>{{ .Message }}</td>
-                </tr>
-                {{ end }}
-              </tbody>
-            </table>
+        </div>
+      </form>
+      <div class="tabbar">
+        <div class="tabbar-left">
+          <a href="{{ .TrafficTabURL }}" class="tab-link {{ if eq .Filter.View "traffic" }}active{{ end }}">
+            流量统计 <small>{{ .TrafficCount }}</small>
+          </a>
+          <a href="{{ .AccessTabURL }}" class="tab-link {{ if eq .Filter.View "access" }}active{{ end }}">
+            域名访问记录 <small>{{ .AccessLogCount }}</small>
+          </a>
+        </div>
+        <div class="tabbar-right">
+          {{ if eq .Filter.View "access" }}
+          <div class="mini-tabs">
+            <a href="{{ .AccessKindAllURL }}" class="{{ if eq .Filter.TargetKind "all" }}active{{ end }}">All</a>
+            <a href="{{ .AccessKindDomainURL }}" class="{{ if eq .Filter.TargetKind "domain" }}active{{ end }}">仅域名</a>
+            <a href="{{ .AccessKindIPURL }}" class="{{ if eq .Filter.TargetKind "ip" }}active{{ end }}">仅 IP</a>
           </div>
-        </section>
-      </section>
-    </section>
+          <form method="get" action="/admin/audit" class="mini-search">
+            <input type="hidden" name="view" value="access">
+            <input type="hidden" name="target_kind" value="{{ .Filter.TargetKind }}">
+            {{ if .Filter.UserEmail }}<input type="hidden" name="user" value="{{ .Filter.UserEmail }}">{{ end }}
+            {{ if .Filter.Range }}<input type="hidden" name="range" value="{{ .Filter.Range }}">{{ end }}
+            {{ if .Filter.From }}<input type="hidden" name="from" value="{{ .Filter.From }}">{{ end }}
+            {{ if .Filter.To }}<input type="hidden" name="to" value="{{ .Filter.To }}">{{ end }}
+            <input type="search" name="q" value="{{ .Filter.Query }}" placeholder="搜索当前结果">
+            <button type="submit">搜索</button>
+            {{ if .Filter.Query }}<a href="{{ .AccessTabURL }}">清空</a>{{ end }}
+          </form>
+          {{ else }}
+          <div class="metric-chip">筛选日期总流量 {{ printf "%.0f MB" .TrafficTotalMB }}</div>
+          {{ end }}
+        </div>
+      </div>
 
-    <section class="grid" style="margin-top:16px;">
-      <section class="card">
-        <div class="card-head">
-          <h2>最近访问目标</h2>
-          <p>基于 `Xray` access log 聚合的最近访问目标，优先用于域名审计。</p>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>时间</th>
-                <th>用户</th>
-                <th>节点</th>
-                <th>来源 IP</th>
-                <th>目标 Host</th>
-                <th>端口</th>
-                <th>状态</th>
-              </tr>
-            </thead>
-            <tbody>
-              {{ range .RecentAccessRecords }}
-              <tr>
-                <td>{{ .Time }}</td>
-                <td>{{ .UserEmail }}</td>
-                <td>{{ .NodeName }}</td>
-                <td>{{ .SourceIP }}</td>
-                <td>{{ if .TargetHost }}{{ .TargetHost }}{{ else }}{{ .Target }}{{ end }}</td>
-                <td>{{ .TargetPort }}</td>
-                <td><span class="badge">{{ .Status }}</span></td>
-              </tr>
-              {{ end }}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <div class="table-wrap">
+        {{ if eq .Filter.View "traffic" }}
+        <table>
+          <thead>
+            <tr>
+              <th>时间</th>
+              <th>用户</th>
+              <th>节点</th>
+              <th>上传</th>
+              <th>下载</th>
+              <th>总量</th>
+              <th>请求数</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{ range .TrafficRecords }}
+            <tr>
+              <td>{{ .Time }}</td>
+              <td>{{ .UserEmail }}</td>
+              <td>{{ .NodeName }}</td>
+              <td>{{ printf "%.0f MB" .UploadMB }}</td>
+              <td>{{ printf "%.0f MB" .DownloadMB }}</td>
+              <td>{{ printf "%.0f MB" .TotalMB }}</td>
+              <td>{{ .RequestCount }}</td>
+            </tr>
+            {{ else }}
+            <tr>
+              <td colspan="7" class="empty">当前筛选条件下没有命中流量记录。</td>
+            </tr>
+            {{ end }}
+          </tbody>
+        </table>
+        {{ else }}
+        <table>
+          <thead>
+            <tr>
+              <th>时间</th>
+              <th>用户</th>
+              <th>节点</th>
+              <th>目标域名</th>
+              <th>外部目标 IP</th>
+              <th>端口</th>
+              <th>协议</th>
+              <th>状态</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{ range .AccessRecords }}
+            <tr>
+              <td>{{ .Time }}</td>
+              <td>{{ .UserEmail }}</td>
+              <td>{{ .NodeName }}</td>
+              <td>{{ .TargetDomain }}</td>
+              <td>{{ .TargetIP }}</td>
+              <td>{{ .TargetPort }}</td>
+              <td>{{ .Network }}</td>
+              <td>{{ .Status }}</td>
+            </tr>
+            {{ else }}
+            <tr>
+              <td colspan="8" class="empty">当前筛选条件下没有命中域名访问或外部目标 IP 记录。</td>
+            </tr>
+            {{ end }}
+          </tbody>
+        </table>
+        {{ end }}
+      </div>
+      <script>
+        (() => {
+          const picker = document.getElementById('audit-user-picker');
+          if (!picker) return;
+          const trigger = document.getElementById('audit-user-trigger');
+          const modal = document.getElementById('audit-user-modal');
+          const closeButton = document.getElementById('audit-user-close');
+          const hidden = document.getElementById('audit-user-value');
+          const search = document.getElementById('audit-user-search');
+          const optionsRoot = document.getElementById('audit-user-options');
+          const placeholder = document.getElementById('audit-user-placeholder');
+          const allOption = optionsRoot.querySelector('.picker-option[data-email=""]');
+          let requestId = 0;
 
-      <section class="card">
-        <div class="card-head">
-          <h2>在线 IP 会话</h2>
-          <p>节点通过 `node-agent` 上报的最近在线用户 IP 记录。</p>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>时间</th>
-                <th>用户</th>
-                <th>节点</th>
-                <th>来源 IP</th>
-                <th>最后活跃</th>
-                <th>地区</th>
-              </tr>
-            </thead>
-            <tbody>
-              {{ range .RecentOnlineSessions }}
-              <tr>
-                <td>{{ .Time }}</td>
-                <td>{{ .UserEmail }}</td>
-                <td>{{ .NodeName }}</td>
-                <td>{{ .SourceIP }}</td>
-                <td>{{ .LastSeenAt }}</td>
-                <td>{{ .Location }}</td>
-              </tr>
-              {{ end }}
-            </tbody>
-          </table>
-        </div>
-      </section>
+          function closePicker() {
+            modal.classList.remove('open');
+            search.value = '';
+            resetSearchState();
+          }
 
-      <section class="card">
-        <div class="card-head">
-          <h2>节点运行事件</h2>
-          <p>展示节点运行时上报的启动、重载等事件。</p>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>时间</th>
-                <th>节点</th>
-                <th>级别</th>
-                <th>事件</th>
-                <th>说明</th>
-              </tr>
-            </thead>
-            <tbody>
-              {{ range .RecentNodeAudit }}
-              <tr>
-                <td>{{ .Time }}</td>
-                <td>{{ .NodeName }}</td>
-                <td>{{ .Level }}</td>
-                <td>{{ .EventType }}</td>
-                <td>{{ .Message }}</td>
-              </tr>
-              {{ end }}
-            </tbody>
-          </table>
-        </div>
-      </section>
+          function resetSearchState() {
+            placeholder.textContent = '输入至少 2 个字符按邮箱搜索';
+            placeholder.style.display = '';
+            optionsRoot.querySelectorAll('.picker-option[data-dynamic="true"]').forEach((node) => node.remove());
+          }
+
+          function setActiveOption(email) {
+            optionsRoot.querySelectorAll('.picker-option').forEach((item) => item.classList.remove('active'));
+            const target = optionsRoot.querySelector(`.picker-option[data-email="${CSS.escape(email)}"]`);
+            if (target) {
+              target.classList.add('active');
+            } else if (!email) {
+              allOption.classList.add('active');
+            }
+          }
+
+          function chooseUser(email, label) {
+            hidden.value = email || '';
+            trigger.textContent = label || '全部用户';
+            setActiveOption(email || '');
+            closePicker();
+          }
+
+          function bindOption(option) {
+            option.addEventListener('click', () => {
+              chooseUser(option.dataset.email || '', option.dataset.label || '全部用户');
+            });
+          }
+
+          function renderResults(items, currentQuery) {
+            optionsRoot.querySelectorAll('.picker-option[data-dynamic="true"]').forEach((node) => node.remove());
+            if (items.length === 0) {
+              placeholder.textContent = `没有匹配 "${currentQuery}" 的用户`;
+              placeholder.style.display = '';
+              return;
+            }
+            placeholder.style.display = 'none';
+            items.forEach((item) => {
+              const button = document.createElement('button');
+              button.type = 'button';
+              button.className = 'picker-option';
+              button.dataset.dynamic = 'true';
+              button.dataset.email = item.email || '';
+              button.dataset.label = item.label || item.email || '';
+              button.textContent = item.label || item.email || '';
+              if ((item.email || '') === hidden.value) {
+                button.classList.add('active');
+              }
+              bindOption(button);
+              optionsRoot.appendChild(button);
+            });
+          }
+
+          async function searchUsers(query) {
+            const normalized = query.trim();
+            if (normalized.length < 2) {
+              resetSearchState();
+              return;
+            }
+
+            const currentRequest = ++requestId;
+            placeholder.textContent = '搜索中...';
+            placeholder.style.display = '';
+            optionsRoot.querySelectorAll('.picker-option[data-dynamic="true"]').forEach((node) => node.remove());
+
+            try {
+              const response = await fetch(`/admin/audit/users/search?q=${encodeURIComponent(normalized)}`, {
+                headers: { 'X-Requested-With': 'fetch' },
+                credentials: 'same-origin',
+              });
+              if (!response.ok) {
+                throw new Error(`search failed: ${response.status}`);
+              }
+              const payload = await response.json();
+              if (currentRequest !== requestId) {
+                return;
+              }
+              renderResults(Array.isArray(payload.items) ? payload.items : [], normalized);
+            } catch (error) {
+              if (currentRequest !== requestId) {
+                return;
+              }
+              placeholder.textContent = '搜索失败，请重试';
+              placeholder.style.display = '';
+            }
+          }
+
+          trigger.addEventListener('click', () => {
+            modal.classList.add('open');
+            search.focus();
+          });
+
+          closeButton.addEventListener('click', closePicker);
+
+          search.addEventListener('input', (event) => {
+            searchUsers(event.target.value);
+          });
+
+          bindOption(allOption);
+
+          document.addEventListener('click', (event) => {
+            if (event.target === modal) {
+              closePicker();
+            }
+          });
+
+          resetSearchState();
+        })();
+      </script>
     </section>
   </main>
 </body>

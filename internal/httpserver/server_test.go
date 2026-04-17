@@ -168,7 +168,15 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	if auditPage.Code != http.StatusOK {
 		t.Fatalf("expected audit page 200, got %d", auditPage.Code)
 	}
-	assertBodyContains(t, auditPage, "流量审计")
+	assertBodyContains(t, auditPage, "用户审计")
+	assertBodyContains(t, auditPage, "筛选条件")
+	assertBodyContains(t, auditPage, "流量统计")
+
+	searchUsersPage := performRequest(t, handler, http.MethodGet, "/admin/audit/users/search?q=alice", "", []*http.Cookie{adminCookie})
+	if searchUsersPage.Code != http.StatusOK {
+		t.Fatalf("expected audit user search 200, got %d", searchUsersPage.Code)
+	}
+	assertBodyContains(t, searchUsersPage, "alice@company.com")
 
 	nodeToken := env.nodeService.ByID(1).AgentToken
 
@@ -230,7 +238,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 		t.Fatalf("expected node audit report 200, got %d", nodeAuditRec.Code)
 	}
 
-	accessReq := httptest.NewRequest(http.MethodPost, "/api/node/access?token="+url.QueryEscape(nodeToken), strings.NewReader(`{"records":[{"user_email":"alice@company.com","source_ip":"1.1.1.1","target":"tcp:chat.openai.com:443","target_host":"chat.openai.com","target_port":"443","network":"tcp","status":"accepted","detour":"inbound-main >> direct","occurred_at":"2026-04-17 20:01:02"}]}`))
+	accessReq := httptest.NewRequest(http.MethodPost, "/api/node/access?token="+url.QueryEscape(nodeToken), strings.NewReader(`{"records":[{"user_email":"alice@company.com","source_ip":"1.1.1.1","target":"tcp:chat.openai.com:443","target_host":"chat.openai.com","target_port":"443","network":"tcp","status":"accepted","detour":"inbound-main >> direct","occurred_at":"2026-04-17 20:01:02"},{"user_email":"alice@company.com","source_ip":"1.1.1.1","target":"udp:8.8.8.8:53","target_ip":"8.8.8.8","target_port":"53","network":"udp","status":"accepted","detour":"inbound-main >> direct","occurred_at":"2026-04-17 20:01:03"}]}`))
 	accessReq.Header.Set("Content-Type", "application/json")
 	accessRec := httptest.NewRecorder()
 	handler.ServeHTTP(accessRec, accessReq)
@@ -242,12 +250,38 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	if auditPage.Code != http.StatusOK {
 		t.Fatalf("expected audit page 200 after node reports, got %d", auditPage.Code)
 	}
-	assertBodyContains(t, auditPage, "最近访问目标")
-	assertBodyContains(t, auditPage, "chat.openai.com")
-	assertBodyContains(t, auditPage, "在线 IP 会话")
-	assertBodyContains(t, auditPage, "1.1.1.1")
-	assertBodyContains(t, auditPage, "节点运行事件")
-	assertBodyContains(t, auditPage, "runtime.reload")
+	assertBodyContains(t, auditPage, "流量统计")
+	assertBodyContains(t, auditPage, "46 MB")
+
+	accessAuditPage := performRequest(t, handler, http.MethodGet, "/admin/audit?view=access", "", []*http.Cookie{adminCookie})
+	if accessAuditPage.Code != http.StatusOK {
+		t.Fatalf("expected access audit page 200 after node reports, got %d", accessAuditPage.Code)
+	}
+	assertBodyContains(t, accessAuditPage, "域名访问记录")
+	assertBodyContains(t, accessAuditPage, "chat.openai.com")
+	assertBodyContains(t, accessAuditPage, "外部目标 IP")
+	assertBodyContains(t, accessAuditPage, "8.8.8.8")
+
+	ipOnlyAuditPage := performRequest(t, handler, http.MethodGet, "/admin/audit?view=access&target_kind=ip", "", []*http.Cookie{adminCookie})
+	if ipOnlyAuditPage.Code != http.StatusOK {
+		t.Fatalf("expected ip-only access audit page 200, got %d", ipOnlyAuditPage.Code)
+	}
+	assertBodyContains(t, ipOnlyAuditPage, "仅 IP")
+	assertBodyContains(t, ipOnlyAuditPage, "8.8.8.8")
+
+	domainOnlyAuditPage := performRequest(t, handler, http.MethodGet, "/admin/audit?view=access&target_kind=domain", "", []*http.Cookie{adminCookie})
+	if domainOnlyAuditPage.Code != http.StatusOK {
+		t.Fatalf("expected domain-only access audit page 200, got %d", domainOnlyAuditPage.Code)
+	}
+	assertBodyContains(t, domainOnlyAuditPage, "仅域名")
+	assertBodyContains(t, domainOnlyAuditPage, "chat.openai.com")
+
+	searchAuditPage := performRequest(t, handler, http.MethodGet, "/admin/audit?view=access&q=8.8.8.8", "", []*http.Cookie{adminCookie})
+	if searchAuditPage.Code != http.StatusOK {
+		t.Fatalf("expected searched access audit page 200, got %d", searchAuditPage.Code)
+	}
+	assertBodyContains(t, searchAuditPage, "8.8.8.8")
+	assertBodyContains(t, searchAuditPage, "搜索当前结果")
 }
 
 type testEnv struct {

@@ -16,6 +16,7 @@ type AccessRecordPush struct {
 	SourceIP   string `json:"source_ip"`
 	Target     string `json:"target"`
 	TargetHost string `json:"target_host"`
+	TargetIP   string `json:"target_ip"`
 	TargetPort string `json:"target_port"`
 	Network    string `json:"network"`
 	Status     string `json:"status"`
@@ -148,12 +149,13 @@ func parseAccessLogLine(line string) (AccessRecordPush, bool) {
 		}
 	}
 
-	targetHost, targetPort, network := parseTarget(target)
+	targetHost, targetIP, targetPort, network := parseTarget(target)
 	return AccessRecordPush{
 		UserEmail:  email,
 		SourceIP:   parseSourceIP(source),
 		Target:     target,
 		TargetHost: targetHost,
+		TargetIP:   targetIP,
 		TargetPort: targetPort,
 		Network:    network,
 		Status:     status,
@@ -182,16 +184,16 @@ func parseSourceIP(source string) string {
 	return strings.Trim(source, "[]")
 }
 
-func parseTarget(target string) (host, port, network string) {
+func parseTarget(target string) (host, ip, port, network string) {
 	target = strings.TrimSpace(target)
 	if target == "" {
-		return "", "", ""
+		return "", "", "", ""
 	}
 	if parsed, err := url.Parse(target); err == nil && parsed.Host != "" {
-		host = parsed.Hostname()
+		host, ip = splitTargetHost(parsed.Hostname())
 		port = parsed.Port()
 		network = strings.ToLower(parsed.Scheme)
-		return host, port, network
+		return host, ip, port, network
 	}
 	if idx := strings.Index(target, ":"); idx > 0 {
 		prefix := strings.ToLower(target[:idx])
@@ -201,9 +203,22 @@ func parseTarget(target string) (host, port, network string) {
 			target = target[idx+1:]
 		}
 	}
-	host, port, err := net.SplitHostPort(target)
+	hostValue, port, err := net.SplitHostPort(target)
 	if err == nil {
-		return strings.Trim(host, "[]"), port, network
+		host, ip = splitTargetHost(strings.Trim(hostValue, "[]"))
+		return host, ip, port, network
 	}
-	return target, "", network
+	host, ip = splitTargetHost(target)
+	return host, ip, "", network
+}
+
+func splitTargetHost(value string) (host string, ip string) {
+	value = strings.Trim(strings.TrimSpace(value), "[]")
+	if value == "" {
+		return "", ""
+	}
+	if parsed := net.ParseIP(value); parsed != nil {
+		return "", value
+	}
+	return value, ""
 }
