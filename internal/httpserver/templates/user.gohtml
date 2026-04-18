@@ -83,7 +83,7 @@
     .panel-head {
       display:flex;
       justify-content:space-between;
-      align-items:flex-end;
+      align-items:center;
       gap:16px;
       padding:20px 22px 16px;
       border-bottom:1px solid var(--line);
@@ -111,11 +111,23 @@
     .tab-body { display:none; padding:18px 22px 22px; }
     .tab-body.active { display:block; }
     .code-list { display:grid; gap:10px; }
-    .code-list code {
-      display:block;
+    .code-item {
+      display:grid;
+      gap:8px;
       padding:12px 14px;
       border-radius:14px;
       background:var(--soft);
+      border:1px solid var(--line);
+    }
+    .code-item span {
+      color:var(--muted);
+      font-size:12px;
+      font-weight:700;
+      text-transform:uppercase;
+      letter-spacing:.05em;
+    }
+    .code-list code {
+      display:block;
       color:#13518d;
       font-size:12px;
       word-break:break-all;
@@ -164,17 +176,41 @@
     .node-grid {
       display:grid;
       grid-template-columns:repeat(2,minmax(0,1fr));
-      gap:12px;
+      gap:14px;
       padding:18px 22px 22px;
     }
     .node-card {
-      padding:16px 18px;
-      border-radius:18px;
+      position:relative;
+      padding:18px;
+      border-radius:20px;
       border:1px solid var(--line);
-      background:#fff;
+      background:linear-gradient(180deg, #fff 0%, #f8fbff 100%);
+      overflow:hidden;
     }
-    .node-card h3 { margin:0 0 8px; font-size:16px; }
-    .node-meta { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+    .node-card::before {
+      content:"";
+      position:absolute;
+      inset:0 auto 0 0;
+      width:4px;
+      background:rgba(37,99,235,.28);
+    }
+    .node-card.node-offline::before {
+      background:rgba(180,83,9,.28);
+    }
+    .node-card-head {
+      display:flex;
+      justify-content:space-between;
+      align-items:flex-start;
+      gap:12px;
+      margin-bottom:12px;
+    }
+    .node-card h3 { margin:0; font-size:17px; letter-spacing:-.02em; }
+    .node-subtitle {
+      margin-top:6px;
+      color:var(--muted);
+      font-size:12px;
+    }
+    .node-meta { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
     .badge {
       display:inline-flex;
       padding:5px 8px;
@@ -186,7 +222,30 @@
     .badge-green { color:var(--green); background:rgba(5,150,105,.10); }
     .badge-violet { color:var(--violet); background:rgba(124,58,237,.10); }
     .badge-amber { color:var(--amber); background:rgba(180,83,9,.10); }
-    .node-card p { margin:0; color:var(--muted); font-size:13px; line-height:1.7; }
+    .node-desc { margin:0 0 14px; color:var(--muted); font-size:13px; line-height:1.7; min-height:44px; }
+    .node-stats {
+      display:grid;
+      grid-template-columns:repeat(2,minmax(0,1fr));
+      gap:10px;
+    }
+    .node-stat {
+      padding:12px 14px;
+      border-radius:14px;
+      background:#fff;
+      border:1px solid rgba(223,229,236,.9);
+    }
+    .node-stat span {
+      display:block;
+      color:var(--muted);
+      font-size:12px;
+      margin-bottom:6px;
+    }
+    .node-stat strong {
+      display:block;
+      font-size:14px;
+      line-height:1.5;
+      word-break:break-word;
+    }
     .event-list {
       display:grid;
       gap:10px;
@@ -220,7 +279,6 @@
     <section class="hero">
       <h1>用户中心</h1>
       <p>在这里查看账户状态、订阅地址、可用节点和最近流量记录。</p>
-      <p>当前登录：{{ .UserName }} / {{ .Email }}</p>
       <div class="hero-actions">
         {{ if .IsAdmin }}
         <a class="primary" href="/admin/dashboard">进入后台</a>
@@ -251,28 +309,39 @@
     <section class="grid">
       <div class="panel">
         <div class="panel-head">
-          <div>
-            <h2>订阅中心</h2>
-            <p>直接复用 SSPanel-UIM 的通用订阅 / 客户端订阅信息组织方式。</p>
-          </div>
-          <span class="token">{{ .Email }}</span>
+          <div><h2>订阅中心</h2></div>
         </div>
         <div class="tabs">
-          <button class="tab active" type="button" data-target="tab-universal">通用订阅</button>
-          <button class="tab" type="button" data-target="tab-client">客户端订阅</button>
+          <button class="tab active" type="button" data-target="tab-universal">通用</button>
+          <button class="tab" type="button" data-target="tab-client">客户端</button>
         </div>
         <div id="tab-universal" class="tab-body active">
           <div class="code-list">
-            <code>通用订阅：{{ index .Subscription.URLs "universal" }}</code>
-            <code>Clash：{{ index .Subscription.URLs "clash" }}</code>
-            <code>SingBox：{{ index .Subscription.URLs "singbox" }}</code>
-            <code>V2Ray：{{ index .Subscription.URLs "v2ray" }}</code>
+            <div class="code-item">
+              <span>Universal</span>
+              <code>{{ index .Subscription.URLs "universal" }}</code>
+            </div>
+            <div class="code-item">
+              <span>Clash</span>
+              <code>{{ index .Subscription.URLs "clash" }}</code>
+            </div>
+            <div class="code-item">
+              <span>SingBox</span>
+              <code>{{ index .Subscription.URLs "singbox" }}</code>
+            </div>
+            <div class="code-item">
+              <span>V2Ray</span>
+              <code>{{ index .Subscription.URLs "v2ray" }}</code>
+            </div>
           </div>
         </div>
         <div id="tab-client" class="tab-body">
           <div class="code-list">
             {{ range .ClientProfiles }}
-            <code>{{ .Name }}（{{ .ClientType }}）：{{ index $.Subscription.URLs .ClientType }}</code>
+            <div class="code-item">
+              <span>{{ .Name }}</span>
+              <code>{{ index $.Subscription.URLs .ClientType }}</code>
+            </div>
             {{ end }}
           </div>
         </div>
@@ -323,24 +392,45 @@
       <div style="display:grid; gap:18px;">
         <section class="panel">
           <div class="panel-head">
-            <div>
-              <h2>可用节点</h2>
-              <p>借鉴 SSPanel-UIM 用户侧节点卡片布局。</p>
-            </div>
+            <div><h2>可用节点</h2></div>
           </div>
           <div class="node-grid">
             {{ range .AvailableNodes }}
-            <article class="node-card">
-              <h3>{{ .Name }}</h3>
-              <div class="node-meta">
+            <article class="node-card {{ if .Online }}node-online{{ else }}node-offline{{ end }}">
+              <div class="node-card-head">
+                <div>
+                  <h3>{{ .Name }}</h3>
+                  <div class="node-subtitle">{{ .Group }} · {{ .Region }}</div>
+                </div>
                 {{ if .Online }}<span class="badge badge-green">在线</span>{{ else }}<span class="badge badge-amber">离线</span>{{ end }}
-                <span class="badge badge-blue">{{ .Region }}</span>
-                <span class="badge badge-violet">{{ .Protocol }}</span>
-                <span class="badge badge-blue">{{ .TrafficRate }} 倍</span>
               </div>
-              <p>{{ .Description }}</p>
-              <p style="margin-top:10px;">带宽：{{ .BandwidthUsed }} / {{ .BandwidthLimit }}</p>
-              <p>在线用户：{{ .OnlineUsers }}</p>
+              <div class="node-meta">
+                <span class="badge badge-violet">{{ .Protocol }}</span>
+                {{ if .ClassLabel }}<span class="badge badge-blue">{{ .ClassLabel }}</span>{{ end }}
+                <span class="badge badge-blue">{{ .TrafficRate }} 倍</span>
+                {{ if .Security }}<span class="badge badge-blue">{{ .Security }}</span>{{ end }}
+              </div>
+              {{ if .Description }}
+              <p class="node-desc">{{ .Description }}</p>
+              {{ end }}
+              <div class="node-stats">
+                <div class="node-stat">
+                  <span>在线用户</span>
+                  <strong>{{ .OnlineUsers }}</strong>
+                </div>
+                <div class="node-stat">
+                  <span>倍率</span>
+                  <strong>{{ .TrafficRate }} 倍</strong>
+                </div>
+                <div class="node-stat">
+                  <span>带宽</span>
+                  <strong>{{ .BandwidthUsed }} / {{ .BandwidthLimit }}</strong>
+                </div>
+                <div class="node-stat">
+                  <span>入口</span>
+                  <strong>{{ .Host }}:{{ .Port }}</strong>
+                </div>
+              </div>
             </article>
             {{ end }}
           </div>
@@ -348,10 +438,7 @@
 
         <section class="panel">
           <div class="panel-head">
-            <div>
-              <h2>最近操作</h2>
-              <p>显示最近与当前账户相关的审计事件。</p>
-            </div>
+            <div><h2>最近操作</h2></div>
           </div>
           <div class="event-list">
             {{ range .RecentEvents }}

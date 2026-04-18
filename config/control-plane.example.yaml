@@ -10,7 +10,8 @@ database:
   port: 5432
   database: "enterprise_control_plane"
   username: "control_plane"
-  password: "ChangeMe"
+  # 生产环境建议通过 V2_PLANE_DB_PASSWORD 注入，或配置 V2_PLANE_SECRET_KEY 后在后台保存为密文。
+  password: ""
   sslmode: "disable"
 
 auth:
@@ -18,10 +19,11 @@ auth:
   oidc_enabled: false
   default_policy: "deny"
   demo_directory_enabled: false
+  local_admin_enabled: true
   session_duration_hours: 12
   local_admin:
     username: "admin"
-    # 建议通过环境变量 V2_PLANE_LOCAL_ADMIN_PASSWORD 注入，避免明文落盘。
+    # 生产环境必须显式配置密码哈希，或通过 V2_PLANE_LOCAL_ADMIN_PASSWORD(_HASH) 注入。
     password: ""
     email: "admin@local"
     user_name: "平台管理员"
@@ -29,7 +31,8 @@ auth:
     host: "ad.company.com:636"
     base_dn: "OU=Employees,DC=company,DC=com"
     bind_dn: "CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com"
-    bind_password: "ChangeMe"
+    # 建议通过 V2_PLANE_LDAP_BIND_PASSWORD 注入。
+    bind_password: ""
     login_field: "sAMAccountName"
     user_filter: "(&(objectClass=user)(sAMAccountName={login}))"
     user_name_field: "displayName"
@@ -40,7 +43,8 @@ auth:
   oidc:
     issuer: "https://sso.company.com"
     client_id: "v2-plane"
-    client_secret: "ChangeMe"
+    # 建议通过 V2_PLANE_OIDC_CLIENT_SECRET 注入。
+    client_secret: ""
     redirect_uri: "https://panel.company.com/_auth/callback/enterprise"
     email_claim: "email"
     user_name_claim: "preferred_username"

@@ -40,6 +40,7 @@ type AuthConfig struct {
 	OIDCEnabled          bool             `yaml:"oidc_enabled"`
 	DefaultPolicy        string           `yaml:"default_policy"`
 	DemoDirectoryEnabled bool             `yaml:"demo_directory_enabled"`
+	LocalAdminEnabled    bool             `yaml:"local_admin_enabled"`
 	SessionDurationHours int              `yaml:"session_duration_hours"`
 	LocalAdmin           LocalAdminConfig `yaml:"local_admin"`
 	LDAP                 LDAPConfig       `yaml:"ldap"`
@@ -114,6 +115,7 @@ func Default() Config {
 			OIDCEnabled:          false,
 			DefaultPolicy:        "deny",
 			DemoDirectoryEnabled: false,
+			LocalAdminEnabled:    true,
 			SessionDurationHours: 12,
 			LocalAdmin: LocalAdminConfig{
 				Username: "admin",
@@ -220,6 +222,9 @@ func applyEnvOverrides(cfg *Config) {
 	if value := os.Getenv("V2_PLANE_LOCAL_ADMIN_PASSWORD_HASH"); value != "" {
 		cfg.Auth.LocalAdmin.PasswordHash = value
 	}
+	if envBoolTrue("V2_PLANE_FORCE_LOCAL_ADMIN") {
+		cfg.Auth.LocalAdminEnabled = true
+	}
 	if value := os.Getenv("V2_PLANE_DB_PASSWORD"); value != "" {
 		cfg.Database.Password = value
 	}
@@ -233,5 +238,14 @@ func applyEnvOverrides(cfg *Config) {
 		if hours, err := strconv.Atoi(strings.TrimSpace(value)); err == nil {
 			cfg.Auth.SessionDurationHours = hours
 		}
+	}
+}
+
+func envBoolTrue(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
 	}
 }

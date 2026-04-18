@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -171,22 +172,17 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := s.cfgManager.Current()
-	activeTab := strings.TrimSpace(r.URL.Query().Get("tab"))
-	if activeTab == "sso" && !cfg.Auth.OIDCActive() {
-		activeTab = "ldap"
-	}
-	if activeTab != "sso" {
-		activeTab = "ldap"
-	}
+	activeTab := resolveLoginTab(cfg.Auth, strings.TrimSpace(r.URL.Query().Get("tab")))
 	data := s.withCSRFToken(w, r, map[string]any{
-		"Title":          "统一登录",
-		"EnableLDAP":     cfg.Auth.LDAPActive(),
-		"EnableOIDC":     cfg.Auth.OIDCActive(),
-		"Host":           "",
-		"PublicPanelURL": "/user",
-		"ActiveTab":      activeTab,
-		"Error":          strings.TrimSpace(r.URL.Query().Get("error")),
-		"Username":       strings.TrimSpace(r.URL.Query().Get("username")),
+		"Title":               "统一登录",
+		"EnablePasswordLogin": passwordLoginEnabled(cfg.Auth),
+		"EnableLDAP":          cfg.Auth.LDAPActive(),
+		"EnableOIDC":          cfg.Auth.OIDCActive(),
+		"Host":                "",
+		"PublicPanelURL":      "/user",
+		"ActiveTab":           activeTab,
+		"Error":               strings.TrimSpace(r.URL.Query().Get("error")),
+		"Username":            strings.TrimSpace(r.URL.Query().Get("username")),
 	})
 	if data == nil {
 		return
@@ -1112,6 +1108,11 @@ func (s *Server) handleAdminSettings(w http.ResponseWriter, r *http.Request) {
 		"Now":                        "now",
 		"Notice":                     strings.TrimSpace(r.URL.Query().Get("notice")),
 		"Error":                      strings.TrimSpace(r.URL.Query().Get("error")),
+		"LocalAdminEnabled":          cfg.Auth.LocalAdminEnabled,
+		"LocalAdminUsername":         cfg.Auth.LocalAdmin.Username,
+		"LocalAdminEmail":            cfg.Auth.LocalAdmin.Email,
+		"LocalAdminForceEnabled":     localAdminForceEnabledByEnv(),
+		"LocalAdminPasswordForced":   localAdminPasswordForcedByEnv(),
 		"LDAPEnabled":                cfg.Auth.LDAPEnabled,
 		"LDAPHost":                   cfg.Auth.LDAP.Host,
 		"LDAPBaseDN":                 cfg.Auth.LDAP.BaseDN,
@@ -1170,6 +1171,38 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgManager.Current()
 	section := strings.TrimSpace(r.FormValue("section"))
 	switch section {
+	case "local_admin":
+		if localAdminForceEnabledByEnv() {
+			redirectSettings(w, r, "当前服务器通过 V2_PLANE_FORCE_LOCAL_ADMIN 强制启用本地管理员，请先移除环境变量并重启后再修改")
+			return
+		}
+		cfg.Auth.LocalAdminEnabled = r.FormValue("enabled") == "true"
+		if !cfg.Auth.LocalAdminEnabled && !cfg.Auth.LDAPActive() && !cfg.Auth.OIDCActive() {
+			redirectSettings(w, r, "关闭本地管理员前，至少需要启用一种外部认证方式")
+			return
+		}
+	case "local_admin_password":
+		if localAdminPasswordForcedByEnv() {
+			redirectSettings(w, r, "当前服务器通过环境变量覆盖了本地管理员密码，请先移除 V2_PLANE_LOCAL_ADMIN_PASSWORD(_HASH) 并重启后再修改")
+			return
+		}
+		oldPassword := strings.TrimSpace(r.FormValue("local_admin_old_password"))
+		password := strings.TrimSpace(r.FormValue("local_admin_password"))
+		confirm := strings.TrimSpace(r.FormValue("local_admin_password_confirm"))
+		if err := s.authService.VerifyLocalAdminPassword(oldPassword); err != nil {
+			redirectSettings(w, r, err.Error())
+			return
+		}
+		if password == "" {
+			redirectSettings(w, r, "管理员新密码不能为空")
+			return
+		}
+		if password != confirm {
+			redirectSettings(w, r, "两次输入的管理员密码不一致")
+			return
+		}
+		cfg.Auth.LocalAdmin.Password = password
+		cfg.Auth.LocalAdmin.PasswordHash = ""
 	case "ldap":
 		cfg.Auth.LDAPEnabled = r.FormValue("enabled") == "true"
 		cfg.Auth.LDAP.Host = strings.TrimSpace(r.FormValue("ldap_host"))
@@ -1271,6 +1304,11 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	s.auditService.UpdateConfig(cfg.Audit)
 
 	s.auditService.Append("settings.save", "success", fmt.Sprintf("%s saved %s settings", session.Email, section))
+	if section == "local_admin" && !cfg.Auth.LocalAdminEnabled && session.Provider == "local" {
+		s.authService.ClearSession(w, r)
+		redirectToLogin(w, r, resolveLoginTab(cfg.Auth, ""), "", "本地管理员已关闭，请使用外部认证重新登录")
+		return
+	}
 	redirectSettingsWithNotice(w, r, settingsSavedNotice(section))
 }
 
@@ -1870,10 +1908,50 @@ func redirectSettingsWithNotice(w http.ResponseWriter, r *http.Request, message 
 
 func settingsSavedNotice(section string) string {
 	switch section {
+	case "local_admin_password":
+		return "本地管理员密码修改成功"
+	case "local_admin":
+		return "本地管理员设置已保存"
 	case "ldap", "oidc", "audit":
 		return "配置已保存，立即生效"
 	default:
 		return "配置已保存，重启后生效"
+	}
+}
+
+func passwordLoginEnabled(cfg config.AuthConfig) bool {
+	return cfg.LocalAdminEnabled || cfg.LDAPActive()
+}
+
+func resolveLoginTab(cfg config.AuthConfig, requested string) string {
+	requested = strings.TrimSpace(requested)
+	if requested == "sso" && cfg.OIDCActive() {
+		return "sso"
+	}
+	if passwordLoginEnabled(cfg) {
+		return "ldap"
+	}
+	if cfg.OIDCActive() {
+		return "sso"
+	}
+	return "ldap"
+}
+
+func localAdminForceEnabledByEnv() bool {
+	return envFlagEnabled("V2_PLANE_FORCE_LOCAL_ADMIN")
+}
+
+func localAdminPasswordForcedByEnv() bool {
+	return strings.TrimSpace(os.Getenv("V2_PLANE_LOCAL_ADMIN_PASSWORD")) != "" ||
+		strings.TrimSpace(os.Getenv("V2_PLANE_LOCAL_ADMIN_PASSWORD_HASH")) != ""
+}
+
+func envFlagEnabled(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
 	}
 }
 

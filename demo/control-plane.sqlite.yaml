@@ -1,29 +1,56 @@
 server:
-  listen: "0.0.0.0:9090"
-  public_base_url: "http://127.0.0.1:9090"
-
+    listen: 0.0.0.0:9090
+    public_base_url: http://127.0.0.1:9090
 database:
-  enabled: true
-  driver: "sqlite"
-  sqlite_path: "./demo/data/control-plane.db"
-  host: "127.0.0.1"
-  port: 5432
-  database: "enterprise_control_plane"
-  username: "control_plane"
-  password: "ChangeMe"
-  sslmode: "disable"
-
+    enabled: true
+    driver: sqlite
+    sqlite_path: ./demo/data/control-plane.db
+    host: 127.0.0.1
+    port: 5432
+    database: enterprise_control_plane
+    username: control_plane
+    sslmode: disable
 auth:
-  ldap_enabled: true
-  oidc_enabled: true
-  default_policy: "deny"
-  ldap:
-    host: "ad.company.com:636"
-    base_dn: "OU=Employees,DC=company,DC=com"
-    bind_dn: "CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com"
-    login_field: "sAMAccountName"
-  oidc:
-    issuer: "https://sso.company.com"
-    client_id: "v2-plane"
-    redirect_uri: "https://panel.company.com/_auth/callback/enterprise"
-    email_claim: "email"
+    ldap_enabled: true
+    oidc_enabled: false
+    default_policy: deny
+    demo_directory_enabled: false
+    local_admin_enabled: true
+    session_duration_hours: 12
+    local_admin:
+        username: admin
+        password_hash: $2a$10$7IBufrkJbMz2mzOqaAT2leQ4hVgz0/mwEj8CSMSJ6sD9ylyJ6qXp.
+        email: admin@local
+        user_name: 本地管理员
+    ldap:
+        host: dc.home.com
+        base_dn: OU=home,DC=dc,DC=home,DC=com
+        bind_dn: CN=it,OU=it,OU=home,DC=dc,DC=home,DC=com
+        bind_password: Aa123456*-
+        login_field: sAMAccountName
+        user_filter: (&(objectClass=user)(sAMAccountName={login}))
+        user_name_field: displayName
+        email_field: mail
+        group_field: memberOf
+        starttls: false
+        insecure_skip_verify: false
+    oidc:
+        issuer: ""
+        client_id: ""
+        redirect_uri: ""
+        email_claim: email
+        user_name_claim: preferred_username
+        groups_claim: groups
+        scopes:
+            - openid
+            - profile
+            - email
+        insecure_skip_verify: false
+audit:
+    traffic_enabled: true
+    access_enabled: true
+    log_retention_days: 180
+    traffic_retention_days: 90
+    online_session_retention_days: 7
+    node_event_retention_days: 30
+    access_retention_days: 7

@@ -98,6 +98,34 @@ func TestLoginPasswordRejectsWrongLocalAdminPassword(t *testing.T) {
 	}
 }
 
+func TestLoginPasswordRejectsLocalAdminWhenDisabled(t *testing.T) {
+	store := storage.NewMemoryStore()
+	service := newTestService(t, store, func(cfg *config.AuthConfig) {
+		cfg.LocalAdminEnabled = false
+	})
+
+	if service.HasLocalAccount("admin") {
+		t.Fatal("expected local admin account to be absent when disabled")
+	}
+	if _, err := service.LoginPassword("admin", "admin"); err == nil {
+		t.Fatal("expected disabled local admin login to fail")
+	}
+}
+
+func TestVerifyLocalAdminPassword(t *testing.T) {
+	store := storage.NewMemoryStore()
+	service := newTestService(t, store, func(cfg *config.AuthConfig) {
+		cfg.LocalAdminEnabled = false
+	})
+
+	if err := service.VerifyLocalAdminPassword("admin"); err != nil {
+		t.Fatalf("expected old password validation to work even when local admin is disabled, got %v", err)
+	}
+	if err := service.VerifyLocalAdminPassword("wrong"); err == nil {
+		t.Fatal("expected wrong old password to fail")
+	}
+}
+
 func TestLoginOIDCStillWorks(t *testing.T) {
 	store := storage.NewMemoryStore()
 	service := newTestService(t, store, func(cfg *config.AuthConfig) {
@@ -179,6 +207,31 @@ func TestSessionPersistsAcrossServiceRestart(t *testing.T) {
 	}
 	if session.Email != "admin@company.com" || session.Provider != "ldap" || !session.IsAdmin {
 		t.Fatalf("unexpected restarted session %+v", session)
+	}
+}
+
+func TestCurrentInvalidatesLocalAdminSessionWhenDisabled(t *testing.T) {
+	store := storage.NewMemoryStore()
+	service := newTestService(t, store, func(cfg *config.AuthConfig) {})
+
+	result, err := service.LoginLocal("admin", "admin")
+	if err != nil {
+		t.Fatalf("login failed: %v", err)
+	}
+
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest("GET", "/admin/dashboard", nil)
+	service.IssueSession(recorder, request, result.Session)
+	cookie := recorder.Result().Cookies()[0]
+
+	cfg := config.Default().Auth
+	cfg.LocalAdminEnabled = false
+	service.UpdateConfig(cfg)
+
+	request = httptest.NewRequest("GET", "/admin/dashboard", nil)
+	request.AddCookie(cookie)
+	if _, ok := service.Current(request); ok {
+		t.Fatal("expected local admin session to be invalid after disabling local admin")
 	}
 }
 

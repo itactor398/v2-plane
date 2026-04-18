@@ -117,10 +117,14 @@ func (s *Service) UpdateConfig(cfg config.AuthConfig) {
 	s.directoryByMail = directoryByMail
 	s.aliases = aliases
 	s.sessionDuration = cfg.SessionDuration()
-	s.registerLocalAccount(defaultAccount)
+	if cfg.LocalAdminEnabled {
+		s.registerLocalAccount(defaultAccount)
+	}
 	s.mu.Unlock()
 
-	s.users.EnsureDefaultLocalAdmin(defaultAccount.Email, defaultAccount.UserName)
+	if cfg.LocalAdminEnabled {
+		s.users.EnsureDefaultLocalAdmin(defaultAccount.Email, defaultAccount.UserName)
+	}
 }
 
 func (s *Service) LoginPassword(username, password string) (LoginResult, error) {
@@ -139,6 +143,18 @@ func (s *Service) LoginPassword(username, password string) (LoginResult, error) 
 func (s *Service) HasLocalAccount(username string) bool {
 	_, ok := s.resolveLocalByUsername(username)
 	return ok
+}
+
+func (s *Service) VerifyLocalAdminPassword(password string) error {
+	password = strings.TrimSpace(password)
+	if password == "" {
+		return fmt.Errorf("旧密码不能为空")
+	}
+	account := normalizeLocalAdmin(s.currentConfig().LocalAdmin)
+	if !verifyPasswordHash(account.PasswordHash, password) {
+		return fmt.Errorf("旧密码不正确")
+	}
+	return nil
 }
 
 func (s *Service) LoginLocal(username, password string) (LoginResult, error) {

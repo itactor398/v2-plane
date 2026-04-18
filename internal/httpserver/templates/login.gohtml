@@ -155,7 +155,7 @@
 </head>
 <body>
   <section class="card">
-    {{ if .EnableOIDC }}
+    {{ if and .EnablePasswordLogin .EnableOIDC }}
     <div class="tabs">
       <button class="tab {{ if eq .ActiveTab "ldap" }}active{{ end }}" type="button" data-target="ldap-panel">账号密码登录</button>
       <button class="tab {{ if eq .ActiveTab "sso" }}active{{ end }}" type="button" data-target="sso-panel">SSO 登录</button>
@@ -166,7 +166,8 @@
     <div class="alert">{{ .Error }}</div>
     {{ end }}
 
-    <div id="ldap-panel" class="panel {{ if eq .ActiveTab "ldap" }}active{{ end }}">
+    {{ if .EnablePasswordLogin }}
+    <div id="ldap-panel" class="panel {{ if eq .ActiveTab "ldap" }}active{{ else if not .EnableOIDC }}active{{ end }}">
       <form method="post" action="/login/ldap">
         <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
         <label class="label">账号</label>
@@ -179,12 +180,17 @@
         <button class="btn" type="submit">登录</button>
       </form>
     </div>
+    {{ end }}
 
     {{ if .EnableOIDC }}
-    <div id="sso-panel" class="panel {{ if eq .ActiveTab "sso" }}active{{ end }}">
+    <div id="sso-panel" class="panel {{ if eq .ActiveTab "sso" }}active{{ else if not .EnablePasswordLogin }}active{{ end }}">
       <p class="desc">通过企业统一身份系统登录，扫码能力由内部 SSO 提供。</p>
       <a class="btn-secondary" href="/login/sso/enterprise">前往 SSO 登录</a>
     </div>
+    {{ end }}
+
+    {{ if and (not .EnablePasswordLogin) (not .EnableOIDC) }}
+    <div class="alert">当前没有可用的登录方式，请联系管理员检查认证配置。</div>
     {{ end }}
   </section>
 

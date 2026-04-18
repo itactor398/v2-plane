@@ -220,6 +220,14 @@
       font-size: 14px;
       outline: none;
     }
+    .field small {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.6;
+    }
+    .span-2 {
+      grid-column: span 2;
+    }
     .actions {
       display: flex;
       justify-content: flex-end;
@@ -242,6 +250,81 @@
       border-color: #111827;
       color: #fff;
     }
+    .modal {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 40;
+    }
+    .modal.open {
+      display: flex;
+    }
+    .modal-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.42);
+    }
+    .modal-card {
+      position: relative;
+      width: min(520px, 100%);
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.18);
+      overflow: hidden;
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--line);
+    }
+    .modal-head h3 {
+      margin: 0;
+      font-size: 18px;
+    }
+    .modal-close {
+      min-height: 34px;
+      min-width: 34px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--muted);
+      font-size: 18px;
+      cursor: pointer;
+    }
+    .modal-body {
+      padding: 20px;
+      display: grid;
+      gap: 16px;
+    }
+    .modal-foot {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      padding: 0 20px 20px;
+    }
+    .modal-foot button {
+      min-height: 40px;
+      padding: 0 14px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .modal-foot .primary {
+      background: #111827;
+      border-color: #111827;
+      color: #fff;
+    }
     @media (max-width: 760px) {
       .sidebar {
         position: static;
@@ -259,6 +342,9 @@
       }
       .form {
         grid-template-columns: 1fr;
+      }
+      .span-2 {
+        grid-column: span 1;
       }
     }
   </style>
@@ -285,10 +371,7 @@
 
   <main class="content">
     <div class="topbar">
-      <div>
-        <h1>管理员设置</h1>
-        <p>{{ .CurrentAdmin }}</p>
-      </div>
+      <div><h1>管理员设置</h1></div>
       <div class="topbar-actions">
         <a href="/admin/dashboard">返回仪表板</a>
         <a href="/logout">退出</a>
@@ -303,6 +386,37 @@
     {{ end }}
 
     <div class="grid">
+      <section class="card">
+        <div class="card-head">
+          <h2>本地管理员</h2>
+          <p>管理本地管理员登录和密码。</p>
+        </div>
+        <form method="post" action="/admin/settings/save">
+          <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
+          <input type="hidden" name="section" value="local_admin">
+          <input type="hidden" name="confirm_message" value="确认保存本地管理员设置？">
+          <div class="form">
+            <div class="field">
+              <label>本地管理员开关</label>
+              <select name="enabled">
+                <option value="true" {{ if .LocalAdminEnabled }}selected{{ end }}>启用</option>
+                <option value="false" {{ if not .LocalAdminEnabled }}selected{{ end }}>停用</option>
+              </select>
+              <small>关闭后将不再接受本地管理员账号密码登录。</small>
+            </div>
+            <div class="field">
+              <label>管理员账号</label>
+              <input type="text" value="{{ .LocalAdminUsername }}" readonly>
+              <small>当前固定本地管理员账号，仅显示不编辑。</small>
+            </div>
+          </div>
+          <div class="actions">
+            <button type="button" data-open-modal="local-admin-password-modal">修改密码</button>
+            <button class="primary" type="submit">保存</button>
+          </div>
+        </form>
+      </section>
+
       <section class="card">
         <div class="card-head">
           <h2>LDAP 设置</h2>
@@ -548,13 +662,79 @@
       </section>
     </div>
   </main>
+  <div id="local-admin-password-modal" class="modal" aria-hidden="true">
+    <div class="modal-backdrop" data-close-modal="local-admin-password-modal"></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>修改本地管理员密码</h3>
+        <button class="modal-close" type="button" data-close-modal="local-admin-password-modal">&times;</button>
+      </div>
+      <form method="post" action="/admin/settings/save">
+        <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
+        <input type="hidden" name="section" value="local_admin_password">
+        <input type="hidden" name="confirm_message" value="确认修改本地管理员密码？">
+        <div class="modal-body">
+          <div class="field">
+            <label>旧密码</label>
+            <input type="password" name="local_admin_old_password" placeholder="输入当前本地管理员密码">
+          </div>
+          <div class="field">
+            <label>新密码</label>
+            <input type="password" name="local_admin_password" placeholder="输入新的本地管理员密码">
+          </div>
+          <div class="field">
+            <label>确认新密码</label>
+            <input type="password" name="local_admin_password_confirm" placeholder="再次输入新密码">
+            <small>保存后立即生效。</small>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" data-close-modal="local-admin-password-modal">取消</button>
+          <button class="primary" type="submit">保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
   <script>
     document.querySelectorAll('form[action="/admin/settings/save"]').forEach((form) => {
       form.addEventListener('submit', (event) => {
-        if (!window.confirm('确认保存当前设置？')) {
+        const message = form.querySelector('input[name="confirm_message"]')?.value || '确认保存当前设置？';
+        if (!window.confirm(message)) {
           event.preventDefault();
         }
       });
+    });
+
+    const openModal = (id) => {
+      const modal = document.getElementById(id);
+      if (!modal) return;
+      modal.classList.add('open');
+      modal.setAttribute('aria-hidden', 'false');
+      const firstInput = modal.querySelector('input[type="password"]');
+      if (firstInput) firstInput.focus();
+    };
+
+    const closeModal = (id) => {
+      const modal = document.getElementById(id);
+      if (!modal) return;
+      modal.classList.remove('open');
+      modal.setAttribute('aria-hidden', 'true');
+      modal.querySelectorAll('input[type="password"]').forEach((input) => {
+        input.value = '';
+      });
+    };
+
+    document.querySelectorAll('[data-open-modal]').forEach((button) => {
+      button.addEventListener('click', () => openModal(button.dataset.openModal));
+    });
+
+    document.querySelectorAll('[data-close-modal]').forEach((button) => {
+      button.addEventListener('click', () => closeModal(button.dataset.closeModal));
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      document.querySelectorAll('.modal.open').forEach((modal) => closeModal(modal.id));
     });
   </script>
 </body>

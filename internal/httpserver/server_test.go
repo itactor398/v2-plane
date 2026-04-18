@@ -532,6 +532,10 @@ func TestSettingsPageDoesNotRenderSensitiveValues(t *testing.T) {
 	assertBodyNotContains(t, settingsPage, "demo-oidc-secret")
 	assertBodyNotContains(t, settingsPage, "demo-db-password")
 	assertBodyContains(t, settingsPage, "留空保持不变")
+	assertBodyContains(t, settingsPage, "本地管理员")
+	assertBodyContains(t, settingsPage, "修改密码")
+	assertBodyContains(t, settingsPage, "local_admin_old_password")
+	assertBodyNotContains(t, settingsPage, "管理员邮箱")
 }
 
 func TestSettingsSaveKeepsExistingSecretsWhenSubmittedBlank(t *testing.T) {
@@ -598,6 +602,139 @@ func TestSettingsSaveKeepsExistingSecretsWhenSubmittedBlank(t *testing.T) {
 	if cfg.Database.Password != "demo-db-password" {
 		t.Fatalf("expected db password to be preserved, got %q", cfg.Database.Password)
 	}
+}
+
+func TestLocalAdminSettingsRequireExternalAuthToDisable(t *testing.T) {
+	env := newBootstrapSQLiteBackedEnv(t)
+
+	adminLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"admin"},
+	}.Encode(), nil)
+	adminCookie := firstCookie(t, adminLogin)
+
+	disableLocalAdmin := performRequest(t, env.handler, http.MethodPost, "/admin/settings/save", url.Values{
+		"section": {"local_admin"},
+		"enabled": {"false"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, disableLocalAdmin, "/admin/settings?error=")
+
+	if !env.cfgManager.Current().Auth.LocalAdminEnabled {
+		t.Fatal("expected local admin to remain enabled when no external auth is active")
+	}
+}
+
+func TestLocalAdminPasswordChangeTakesEffectImmediately(t *testing.T) {
+	env := newBootstrapSQLiteBackedEnv(t)
+
+	adminLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"admin"},
+	}.Encode(), nil)
+	adminCookie := firstCookie(t, adminLogin)
+
+	changePassword := performRequest(t, env.handler, http.MethodPost, "/admin/settings/save", url.Values{
+		"local_admin_old_password":     {"admin"},
+		"section":                      {"local_admin_password"},
+		"local_admin_password":         {"AdminPassword-2026"},
+		"local_admin_password_confirm": {"AdminPassword-2026"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, changePassword, "/admin/settings?")
+
+	oldPasswordLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"admin"},
+	}.Encode(), nil)
+	assertRedirectPrefix(t, oldPasswordLogin, "/login?")
+
+	newPasswordLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"AdminPassword-2026"},
+	}.Encode(), nil)
+	assertRedirect(t, newPasswordLogin, "/admin/dashboard")
+}
+
+func TestLocalAdminPasswordChangeRequiresCorrectOldPassword(t *testing.T) {
+	env := newBootstrapSQLiteBackedEnv(t)
+
+	adminLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"admin"},
+	}.Encode(), nil)
+	adminCookie := firstCookie(t, adminLogin)
+
+	changePassword := performRequest(t, env.handler, http.MethodPost, "/admin/settings/save", url.Values{
+		"section":                      {"local_admin_password"},
+		"local_admin_old_password":     {"wrong"},
+		"local_admin_password":         {"AdminPassword-2026"},
+		"local_admin_password_confirm": {"AdminPassword-2026"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, changePassword, "/admin/settings?error=")
+
+	oldPasswordLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"admin"},
+	}.Encode(), nil)
+	assertRedirect(t, oldPasswordLogin, "/admin/dashboard")
+}
+
+func TestDisablingLocalAdminFallsBackToSSOOnlyLogin(t *testing.T) {
+	cfg := config.Default()
+	cfg.Auth.OIDCEnabled = true
+	cfg.Auth.OIDC.Issuer = "https://sso.company.com"
+	cfg.Auth.OIDC.ClientID = "v2-plane"
+	cfg.Auth.OIDC.ClientSecret = "demo-oidc-secret"
+	cfg.Auth.OIDC.RedirectURI = "https://panel.company.com/_auth/callback/enterprise"
+	cfg.Auth.OIDC.EmailClaim = "email"
+	env := newSQLiteBackedEnvWithConfig(t, cfg)
+
+	adminLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"admin"},
+	}.Encode(), nil)
+	adminCookie := firstCookie(t, adminLogin)
+
+	disableLocalAdmin := performRequest(t, env.handler, http.MethodPost, "/admin/settings/save", url.Values{
+		"section": {"local_admin"},
+		"enabled": {"false"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, disableLocalAdmin, "/login?")
+
+	loginPage := performRequest(t, env.handler, http.MethodGet, "/login", "", nil)
+	if loginPage.Code != http.StatusOK {
+		t.Fatalf("expected login page 200, got %d", loginPage.Code)
+	}
+	assertBodyContains(t, loginPage, "前往 SSO 登录")
+	assertBodyNotContains(t, loginPage, "账号密码登录")
+}
+
+func TestForcedLocalAdminEnvBlocksSettingsMutation(t *testing.T) {
+	t.Setenv("V2_PLANE_FORCE_LOCAL_ADMIN", "true")
+	t.Setenv("V2_PLANE_LOCAL_ADMIN_PASSWORD", "EmergencyReset-2026")
+	env := newBootstrapSQLiteBackedEnv(t)
+
+	adminLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"admin"},
+	}.Encode(), nil)
+	adminCookie := firstCookie(t, adminLogin)
+
+	settingsPage := performRequest(t, env.handler, http.MethodGet, "/admin/settings", "", []*http.Cookie{adminCookie})
+	assertBodyContains(t, settingsPage, "修改密码")
+
+	disableLocalAdmin := performRequest(t, env.handler, http.MethodPost, "/admin/settings/save", url.Values{
+		"section": {"local_admin"},
+		"enabled": {"false"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, disableLocalAdmin, "/admin/settings?error=")
+
+	changePassword := performRequest(t, env.handler, http.MethodPost, "/admin/settings/save", url.Values{
+		"section":                      {"local_admin_password"},
+		"local_admin_old_password":     {"EmergencyReset-2026"},
+		"local_admin_password":         {"AdminPassword-2026"},
+		"local_admin_password_confirm": {"AdminPassword-2026"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, changePassword, "/admin/settings?error=")
 }
 
 func TestAuditSettingsSaveRetentionValuesImmediately(t *testing.T) {

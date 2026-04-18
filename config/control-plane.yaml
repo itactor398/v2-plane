@@ -10,24 +10,56 @@ database:
   port: 5432
   database: "enterprise_control_plane"
   username: "control_plane"
-  password: "ChangeMe"
+  # 建议通过 V2_PLANE_DB_PASSWORD 注入，避免明文写盘。
+  password: ""
   sslmode: "disable"
 
 auth:
-  ldap_enabled: true
-  oidc_enabled: true
+  ldap_enabled: false
+  oidc_enabled: false
   default_policy: "deny"
+  demo_directory_enabled: false
+  local_admin_enabled: true
+  session_duration_hours: 12
+  local_admin:
+    username: "admin"
+    # 建议通过 V2_PLANE_LOCAL_ADMIN_PASSWORD_HASH 或 V2_PLANE_LOCAL_ADMIN_PASSWORD 注入。
+    password: ""
+    email: "admin@local"
+    user_name: "平台管理员"
   ldap:
-    host: "ad.company.com:636"
-    base_dn: "OU=Employees,DC=company,DC=com"
-    bind_dn: "CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com"
+    host: ""
+    base_dn: ""
+    bind_dn: ""
+    # 建议通过 V2_PLANE_LDAP_BIND_PASSWORD 注入，避免明文写盘。
+    bind_password: ""
     login_field: "sAMAccountName"
+    user_filter: ""
+    user_name_field: "displayName"
+    email_field: "mail"
+    group_field: "memberOf"
+    starttls: false
+    insecure_skip_verify: false
   oidc:
-    issuer: "https://sso.company.com"
-    client_id: "v2-plane"
-    redirect_uri: "https://panel.company.com/_auth/callback/enterprise"
+    issuer: ""
+    client_id: ""
+    # 建议通过 V2_PLANE_OIDC_CLIENT_SECRET 注入，避免明文写盘。
+    client_secret: ""
+    redirect_uri: ""
     email_claim: "email"
+    user_name_claim: "preferred_username"
+    groups_claim: "groups"
+    scopes:
+      - "openid"
+      - "profile"
+      - "email"
+    insecure_skip_verify: false
 
 audit:
   traffic_enabled: true
   access_enabled: true
+  log_retention_days: 180
+  traffic_retention_days: 90
+  online_session_retention_days: 7
+  node_event_retention_days: 30
+  access_retention_days: 7

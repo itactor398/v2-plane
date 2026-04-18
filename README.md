@@ -39,12 +39,16 @@
 
 - `auth`
   - 本地管理员登录
+  - 本地管理员启用 / 停用
+  - 本地管理员密码修改
+    - 后台弹窗修改
+    - 需要输入旧密码
   - 真实 LDAP 登录代码路径
   - 真实 OIDC / SSO 授权码登录代码路径
   - 本地会话签发与持久化
   - 本地管理员密码哈希校验
   - 登录失败限速
-  - 内置本地管理员 `admin / admin`
+  - 服务器应急强制启用 / 重置本地管理员
 - `users`
   - 本地用户列表
   - 归档 / 恢复 / 硬删除
@@ -69,6 +73,7 @@
   - 客户端模板管理
   - 针对客户端模板手动分配节点
   - Clash 规则模板
+  - 用户侧首页卡片布局优化
 - `audit`
   - 用户维度 + 时间维度的审计工作区
   - 流量统计分页
@@ -89,6 +94,11 @@
   - 节点 API
   - `node-agent` / `Xray` 最小联动
 - `settings`
+  - 本地管理员设置
+    - 启用 / 停用
+    - 修改密码
+      - 弹窗交互
+      - 旧密码校验
   - LDAP 设置
   - OIDC 设置
   - 数据库设置
@@ -129,6 +139,10 @@
 - LDAP `bind_password`、OIDC `client_secret`、数据库密码
   已支持密文存储
 - 当设置 `V2_PLANE_SECRET_KEY` 后，保存配置时会自动以密文写盘
+- 服务器可通过以下环境变量执行应急恢复：
+  - `V2_PLANE_FORCE_LOCAL_ADMIN=true`
+  - `V2_PLANE_LOCAL_ADMIN_PASSWORD`
+  - `V2_PLANE_LOCAL_ADMIN_PASSWORD_HASH`
 
 ## 当前演示路由
 
@@ -279,13 +293,21 @@ bash demo/run.sh
 
 默认本地管理员账号：
 
-- 本地管理员：`admin / admin`
+- 当前模板建议启动前显式设置：
+  - `V2_PLANE_LOCAL_ADMIN_PASSWORD='ChangeMe-Admin'`
+- 如果未显式配置密码，当前版本会回退到内置默认密码：
+  - 本地管理员：`admin / admin`
 
 说明：
 
-- `demo/control-plane.sqlite.yaml` 当前会按文件中的认证开关运行
+- `demo/control-plane.sqlite.yaml` 已整理为可共享模板，不再携带真实 LDAP / OIDC / DB secret
+- demo 默认只保留本地管理员入口，真实 LDAP / OIDC 需在配置文件或后台设置中补齐
+- 本地管理员密码也可在后台 `管理员设置` 中通过弹窗修改
 - 当 `auth.demo_directory_enabled: true` 时，可验证演示 LDAP / SSO
 - 当 `auth.demo_directory_enabled: false` 时，可直接用真实 LDAP 联调
+- 如需在服务器上应急恢复本地管理员，请在重启前设置：
+  - `V2_PLANE_FORCE_LOCAL_ADMIN=true`
+  - `V2_PLANE_LOCAL_ADMIN_PASSWORD='EmergencyReset-2026'`
 
 当前 demo 还支持：
 

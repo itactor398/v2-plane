@@ -248,8 +248,8 @@ func validateStartupConfig(cfg config.Config) error {
 	if publicBaseURLLooksLocal(cfg.Server.PublicBaseURL) {
 		return nil
 	}
-	if strings.TrimSpace(cfg.Auth.LocalAdmin.Password) == "" || strings.TrimSpace(cfg.Auth.LocalAdmin.Password) == auth.DefaultLocalAdminPassword {
-		return fmt.Errorf("refusing external deployment with default local admin password; set auth.local_admin.password or V2_PLANE_LOCAL_ADMIN_PASSWORD")
+	if cfg.Auth.LocalAdminEnabled && strings.TrimSpace(cfg.Auth.LocalAdmin.Password) == "" && strings.TrimSpace(cfg.Auth.LocalAdmin.PasswordHash) == "" {
+		return fmt.Errorf("refusing external deployment with implicit default local admin password; set auth.local_admin.password_hash or V2_PLANE_LOCAL_ADMIN_PASSWORD(_HASH), or disable local admin")
 	}
 	if cfg.Auth.DemoDirectoryEnabled {
 		return fmt.Errorf("refusing external deployment with demo directory enabled")

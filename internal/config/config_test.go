@@ -84,3 +84,20 @@ func TestSaveEncryptsSecretsWhenMasterKeyPresent(t *testing.T) {
 		t.Fatalf("expected encrypted secrets to decrypt on load, got %+v", loaded)
 	}
 }
+
+func TestLoadForceEnablesLocalAdminFromEnv(t *testing.T) {
+	path := t.TempDir() + "/config.yaml"
+	content := []byte("auth:\n  local_admin_enabled: false\n")
+	if err := os.WriteFile(path, content, 0o644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	t.Setenv("V2_PLANE_FORCE_LOCAL_ADMIN", "true")
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if !cfg.Auth.LocalAdminEnabled {
+		t.Fatal("expected local admin to be force enabled from env")
+	}
+}
