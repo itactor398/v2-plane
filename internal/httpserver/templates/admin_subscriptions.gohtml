@@ -446,6 +446,8 @@
     const openCreateProfileButton = document.getElementById('open-create-profile');
     const closeModalButtons = document.querySelectorAll('.close-modal');
     const editButtons = document.querySelectorAll('.edit-profile');
+    const createProfileForm = createProfileModal.querySelector('form');
+    const editProfileForm = editProfileModal.querySelector('form');
 
     function openModal(modal) {
       modal.classList.add('open');
@@ -585,6 +587,7 @@
         }
       });
     });
+
   </script>
 </body>
 </html>

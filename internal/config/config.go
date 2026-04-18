@@ -23,15 +23,16 @@ type ServerConfig struct {
 }
 
 type DatabaseConfig struct {
-	Enabled    bool   `yaml:"enabled"`
-	Driver     string `yaml:"driver"`
-	SQLitePath string `yaml:"sqlite_path"`
-	Host       string `yaml:"host"`
-	Port       int    `yaml:"port"`
-	Database   string `yaml:"database"`
-	Username   string `yaml:"username"`
-	Password   string `yaml:"password"`
-	SSLMode    string `yaml:"sslmode"`
+	Enabled           bool   `yaml:"enabled"`
+	Driver            string `yaml:"driver"`
+	SQLitePath        string `yaml:"sqlite_path"`
+	Host              string `yaml:"host"`
+	Port              int    `yaml:"port"`
+	Database          string `yaml:"database"`
+	Username          string `yaml:"username"`
+	Password          string `yaml:"password,omitempty"`
+	PasswordEncrypted string `yaml:"password_encrypted,omitempty"`
+	SSLMode           string `yaml:"sslmode"`
 }
 
 type AuthConfig struct {
@@ -46,36 +47,39 @@ type AuthConfig struct {
 }
 
 type LocalAdminConfig struct {
-	Username string `yaml:"username"`
-	Password string `yaml:"password"`
-	Email    string `yaml:"email"`
-	UserName string `yaml:"user_name"`
+	Username     string `yaml:"username"`
+	Password     string `yaml:"password,omitempty"`
+	PasswordHash string `yaml:"password_hash,omitempty"`
+	Email        string `yaml:"email"`
+	UserName     string `yaml:"user_name"`
 }
 
 type LDAPConfig struct {
-	Host               string `yaml:"host"`
-	BaseDN             string `yaml:"base_dn"`
-	BindDN             string `yaml:"bind_dn"`
-	BindPassword       string `yaml:"bind_password"`
-	LoginField         string `yaml:"login_field"`
-	UserFilter         string `yaml:"user_filter"`
-	UserNameField      string `yaml:"user_name_field"`
-	EmailField         string `yaml:"email_field"`
-	GroupField         string `yaml:"group_field"`
-	StartTLS           bool   `yaml:"starttls"`
-	InsecureSkipVerify bool   `yaml:"insecure_skip_verify"`
+	Host                  string `yaml:"host"`
+	BaseDN                string `yaml:"base_dn"`
+	BindDN                string `yaml:"bind_dn"`
+	BindPassword          string `yaml:"bind_password,omitempty"`
+	BindPasswordEncrypted string `yaml:"bind_password_encrypted,omitempty"`
+	LoginField            string `yaml:"login_field"`
+	UserFilter            string `yaml:"user_filter"`
+	UserNameField         string `yaml:"user_name_field"`
+	EmailField            string `yaml:"email_field"`
+	GroupField            string `yaml:"group_field"`
+	StartTLS              bool   `yaml:"starttls"`
+	InsecureSkipVerify    bool   `yaml:"insecure_skip_verify"`
 }
 
 type OIDCConfig struct {
-	Issuer             string   `yaml:"issuer"`
-	ClientID           string   `yaml:"client_id"`
-	ClientSecret       string   `yaml:"client_secret"`
-	RedirectURI        string   `yaml:"redirect_uri"`
-	EmailClaim         string   `yaml:"email_claim"`
-	UserNameClaim      string   `yaml:"user_name_claim"`
-	GroupsClaim        string   `yaml:"groups_claim"`
-	Scopes             []string `yaml:"scopes"`
-	InsecureSkipVerify bool     `yaml:"insecure_skip_verify"`
+	Issuer                string   `yaml:"issuer"`
+	ClientID              string   `yaml:"client_id"`
+	ClientSecret          string   `yaml:"client_secret,omitempty"`
+	ClientSecretEncrypted string   `yaml:"client_secret_encrypted,omitempty"`
+	RedirectURI           string   `yaml:"redirect_uri"`
+	EmailClaim            string   `yaml:"email_claim"`
+	UserNameClaim         string   `yaml:"user_name_claim"`
+	GroupsClaim           string   `yaml:"groups_claim"`
+	Scopes                []string `yaml:"scopes"`
+	InsecureSkipVerify    bool     `yaml:"insecure_skip_verify"`
 }
 
 type AuditConfig struct {
@@ -102,7 +106,7 @@ func Default() Config {
 			Port:       5432,
 			Database:   "enterprise_control_plane",
 			Username:   "control_plane",
-			Password:   "ChangeMe",
+			Password:   "",
 			SSLMode:    "disable",
 		},
 		Auth: AuthConfig{
@@ -113,7 +117,7 @@ func Default() Config {
 			SessionDurationHours: 12,
 			LocalAdmin: LocalAdminConfig{
 				Username: "admin",
-				Password: "admin",
+				Password: "",
 				Email:    "admin@local",
 				UserName: "本地管理员",
 			},
@@ -155,12 +159,19 @@ func Load(path string) (Config, error) {
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return Config{}, err
 	}
+	if err := decryptSecrets(&cfg); err != nil {
+		return Config{}, err
+	}
 	applyEnvOverrides(&cfg)
 	return cfg, nil
 }
 
 func Save(path string, cfg Config) error {
-	data, err := yaml.Marshal(cfg)
+	persisted := cfg
+	if err := normalizeSensitiveConfig(&persisted); err != nil {
+		return err
+	}
+	data, err := yaml.Marshal(persisted)
 	if err != nil {
 		return err
 	}
@@ -205,6 +216,9 @@ func (c AuthConfig) SessionDuration() time.Duration {
 func applyEnvOverrides(cfg *Config) {
 	if value := os.Getenv("V2_PLANE_LOCAL_ADMIN_PASSWORD"); value != "" {
 		cfg.Auth.LocalAdmin.Password = value
+	}
+	if value := os.Getenv("V2_PLANE_LOCAL_ADMIN_PASSWORD_HASH"); value != "" {
+		cfg.Auth.LocalAdmin.PasswordHash = value
 	}
 	if value := os.Getenv("V2_PLANE_DB_PASSWORD"); value != "" {
 		cfg.Database.Password = value

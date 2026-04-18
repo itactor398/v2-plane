@@ -548,5 +548,14 @@
       </section>
     </div>
   </main>
+  <script>
+    document.querySelectorAll('form[action="/admin/settings/save"]').forEach((form) => {
+      form.addEventListener('submit', (event) => {
+        if (!window.confirm('确认保存当前设置？')) {
+          event.preventDefault();
+        }
+      });
+    });
+  </script>
 </body>
 </html>

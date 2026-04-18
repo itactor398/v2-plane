@@ -88,3 +88,4 @@ make demo
    - SQLite 文件路径字段存在
    - PostgreSQL 选项存在
    - 审计 retention 字段存在
+   - 保存设置时会要求管理员确认

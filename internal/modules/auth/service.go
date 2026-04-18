@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"v2-plane/internal/config"
 	"v2-plane/internal/modules/permissions"
 	"v2-plane/internal/modules/users"
@@ -22,6 +24,7 @@ const (
 	DefaultLocalAdminEmail    = "admin@local"
 	DefaultLocalAdminName     = "本地管理员"
 	sessionStoreKey           = "auth_sessions"
+	reauthTTL                 = 10 * time.Minute
 )
 
 type Session struct {
@@ -67,15 +70,17 @@ type sessionRecord struct {
 	Provider  string    `json:"provider"`
 	OUDN      string    `json:"ou_dn"`
 	GroupDNs  []string  `json:"group_dns"`
+	AuthAt    time.Time `json:"auth_at"`
+	ReauthAt  time.Time `json:"reauth_at"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
 type localAccount struct {
-	Username string
-	Password string
-	Email    string
-	UserName string
-	IsAdmin  bool
+	Username     string
+	PasswordHash string
+	Email        string
+	UserName     string
+	IsAdmin      bool
 }
 
 type directoryIdentity struct {
@@ -123,7 +128,7 @@ func (s *Service) LoginPassword(username, password string) (LoginResult, error) 
 		return LoginResult{}, fmt.Errorf("账号或密码错误")
 	}
 	if account, ok := s.resolveLocalByUsername(username); ok {
-		if !secureEqual(account.Password, password) {
+		if !verifyPasswordHash(account.PasswordHash, password) {
 			return LoginResult{}, fmt.Errorf("账号或密码错误")
 		}
 		return s.loginLocal(account)
@@ -141,7 +146,7 @@ func (s *Service) LoginLocal(username, password string) (LoginResult, error) {
 	if !ok {
 		return LoginResult{}, fmt.Errorf("本地账号不存在")
 	}
-	if !secureEqual(account.Password, password) {
+	if !verifyPasswordHash(account.PasswordHash, password) {
 		return LoginResult{}, fmt.Errorf("账号或密码错误")
 	}
 	return s.loginLocal(account)
@@ -199,6 +204,7 @@ func (s *Service) IssueSession(w http.ResponseWriter, r *http.Request, session S
 		Provider:  session.Provider,
 		OUDN:      session.OUDN,
 		GroupDNs:  append([]string(nil), session.GroupDNs...),
+		AuthAt:    time.Now(),
 		ExpiresAt: expiresAt,
 	}
 	_ = s.saveSessionsLocked()
@@ -293,6 +299,49 @@ func (s *Service) Current(r *http.Request) (Session, bool) {
 		s.deleteSession(token)
 		return Session{}, false
 	}
+}
+
+func (s *Service) HasRecentReauth(r *http.Request) bool {
+	token, ok := s.sessionToken(r)
+	if !ok {
+		return false
+	}
+	s.mu.RLock()
+	record, ok := s.sessions[token]
+	s.mu.RUnlock()
+	if !ok {
+		return false
+	}
+	return record.ReauthAt.After(time.Now())
+}
+
+func (s *Service) Reauthenticate(r *http.Request, current Session, password string) error {
+	password = strings.TrimSpace(password)
+	if password == "" {
+		return fmt.Errorf("需要输入当前密码进行确认")
+	}
+	switch current.Provider {
+	case "local":
+		account, ok := s.resolveLocalByEmail(current.Email)
+		if !ok || !verifyPasswordHash(account.PasswordHash, password) {
+			return fmt.Errorf("当前密码不正确")
+		}
+	case "ldap":
+		if _, err := s.LoginLDAP(current.Email, password); err != nil {
+			return fmt.Errorf("当前密码不正确")
+		}
+	case "oidc":
+		cfg := s.currentConfig()
+		if !cfg.LDAPActive() {
+			return fmt.Errorf("当前登录方式不支持密码再认证，请改用本地管理员账号执行敏感操作")
+		}
+		if _, err := authenticateLDAPByEmail(cfg, current.Email, password); err != nil {
+			return fmt.Errorf("当前密码不正确")
+		}
+	default:
+		return fmt.Errorf("当前登录方式不支持再认证")
+	}
+	return s.markReauthenticated(r)
 }
 
 func (s *Service) registerLocalAccount(account localAccount) {
@@ -462,9 +511,13 @@ func normalizeLocalAdmin(cfg config.LocalAdminConfig) localAccount {
 	if username == "" {
 		username = DefaultLocalAdminUsername
 	}
-	password := cfg.Password
-	if strings.TrimSpace(password) == "" {
-		password = DefaultLocalAdminPassword
+	passwordHash := strings.TrimSpace(cfg.PasswordHash)
+	if passwordHash == "" {
+		password := cfg.Password
+		if strings.TrimSpace(password) == "" {
+			password = DefaultLocalAdminPassword
+		}
+		passwordHash = hashPasswordOrPanic(password)
 	}
 	email := strings.TrimSpace(cfg.Email)
 	if email == "" {
@@ -475,11 +528,11 @@ func normalizeLocalAdmin(cfg config.LocalAdminConfig) localAccount {
 		userName = DefaultLocalAdminName
 	}
 	return localAccount{
-		Username: username,
-		Password: password,
-		Email:    email,
-		UserName: userName,
-		IsAdmin:  true,
+		Username:     username,
+		PasswordHash: passwordHash,
+		Email:        email,
+		UserName:     userName,
+		IsAdmin:      true,
 	}
 }
 
@@ -580,4 +633,37 @@ func usesSecureCookies(r *http.Request) bool {
 	}
 	forwardedProto := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0])
 	return strings.EqualFold(forwardedProto, "https")
+}
+
+func verifyPasswordHash(hash, password string) bool {
+	hash = strings.TrimSpace(hash)
+	password = strings.TrimSpace(password)
+	if hash == "" || password == "" {
+		return false
+	}
+	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
+}
+
+func hashPasswordOrPanic(password string) string {
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		panic(err)
+	}
+	return string(hash)
+}
+
+func (s *Service) markReauthenticated(r *http.Request) error {
+	token, ok := s.sessionToken(r)
+	if !ok {
+		return fmt.Errorf("session not found")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record, ok := s.sessions[token]
+	if !ok {
+		return fmt.Errorf("session not found")
+	}
+	record.ReauthAt = time.Now().Add(reauthTTL)
+	s.sessions[token] = record
+	return s.saveSessionsLocked()
 }

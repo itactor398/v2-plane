@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"v2-plane/internal/config"
 	"v2-plane/internal/modules/audit"
@@ -726,6 +727,37 @@ func TestLoginRejectsMissingCSRF(t *testing.T) {
 
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("expected missing csrf login to be rejected, got %d", rec.Code)
+	}
+}
+
+func TestLoginRateLimiterBlocksRepeatedFailures(t *testing.T) {
+	env := newBootstrapSQLiteBackedEnv(t)
+	previousLimiter := passwordLoginRateLimiter
+	passwordLoginRateLimiter = newPasswordLoginLimiter(2, time.Hour, time.Hour)
+	defer func() {
+		passwordLoginRateLimiter = previousLimiter
+	}()
+
+	for i := 0; i < 2; i++ {
+		rec := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+			"username": {"admin"},
+			"password": {"wrong"},
+		}.Encode(), nil)
+		assertRedirectPrefix(t, rec, "/login")
+	}
+
+	blocked := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"wrong"},
+	}.Encode(), nil)
+	assertRedirectPrefix(t, blocked, "/login")
+	location := blocked.Header().Get("Location")
+	decodedLocation, err := url.QueryUnescape(location)
+	if err != nil {
+		t.Fatalf("unescape location: %v", err)
+	}
+	if !strings.Contains(decodedLocation, "登录尝试过于频繁") {
+		t.Fatalf("expected rate limit message in redirect, got %s", decodedLocation)
 	}
 }
 

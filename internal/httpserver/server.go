@@ -203,6 +203,11 @@ func (s *Server) handleLDAPLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	username := strings.TrimSpace(r.FormValue("username"))
+	clientIP := clientIPFromRequest(r)
+	if passwordLoginRateLimiter.blocked(clientIP, username, time.Now()) {
+		redirectToLogin(w, r, "ldap", username, "登录尝试过于频繁，请稍后再试")
+		return
+	}
 	if !s.authService.HasLocalAccount(username) && !s.cfgManager.Current().Auth.LDAPActive() {
 		redirectToLogin(w, r, "ldap", username, "LDAP 登录当前未启用")
 		return
@@ -210,10 +215,12 @@ func (s *Server) handleLDAPLogin(w http.ResponseWriter, r *http.Request) {
 	password := r.FormValue("password")
 	result, err := s.authService.LoginPassword(username, password)
 	if err != nil {
+		passwordLoginRateLimiter.registerFailure(clientIP, username, time.Now())
 		s.auditService.Append("auth.login.password", "deny", fmt.Sprintf("%s login denied: %s", normalizeActor(username), err.Error()))
 		redirectToLogin(w, r, "ldap", username, err.Error())
 		return
 	}
+	passwordLoginRateLimiter.reset(clientIP, username)
 	s.authService.IssueSession(w, r, result.Session)
 	s.auditService.Append("auth.login."+result.Session.Provider, "success", fmt.Sprintf("%s login success: %s", result.Session.Email, result.Decision.Reason))
 	if result.Session.IsAdmin {

@@ -220,7 +220,7 @@
                   data-agent-token="{{ .AgentToken }}"
                   data-enabled="{{ if .Enabled }}true{{ else }}false{{ end }}"
                 >编辑</button>
-                <form method="post" action="/admin/nodes/rotate-token" onsubmit="return confirm('确认重置该节点的 AgentToken？重置后 node-agent 需要同步更新 token。');">
+                <form method="post" action="/admin/nodes/rotate-token">
                   <input type="hidden" name="csrf_token" value="{{ $.CSRFToken }}">
                   <input type="hidden" name="node_id" value="{{ .ID }}">
                   <button class="warn" type="submit">重置Token</button>

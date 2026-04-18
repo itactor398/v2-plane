@@ -50,6 +50,30 @@ func authenticateLDAP(cfg config.AuthConfig, username, password string) (Subject
 	return ldapEntrySubject(cfg.LDAP, entry, username)
 }
 
+func authenticateLDAPByEmail(cfg config.AuthConfig, email, password string) (Subject, error) {
+	if !cfg.LDAPConfigured() {
+		return Subject{}, fmt.Errorf("LDAP 配置不完整")
+	}
+	conn, err := dialLDAP(cfg.LDAP)
+	if err != nil {
+		return Subject{}, fmt.Errorf("LDAP 连接失败")
+	}
+	defer conn.Close()
+
+	if err := conn.Bind(cfg.LDAP.BindDN, cfg.LDAP.BindPassword); err != nil {
+		return Subject{}, fmt.Errorf("LDAP 服务账号认证失败")
+	}
+
+	entry, err := searchLDAPUserByEmail(conn, cfg.LDAP, email)
+	if err != nil {
+		return Subject{}, err
+	}
+	if err := conn.Bind(entry.DN, password); err != nil {
+		return Subject{}, fmt.Errorf("账号或密码错误")
+	}
+	return ldapEntrySubject(cfg.LDAP, entry, email)
+}
+
 func dialLDAP(cfg config.LDAPConfig) (*ldap.Conn, error) {
 	rawURL, tlsConfig, err := ldapConnectionConfig(cfg)
 	if err != nil {
@@ -125,6 +149,40 @@ func searchLDAPUser(conn *ldap.Conn, cfg config.LDAPConfig, username string) (*l
 		false,
 		filter,
 		attrs,
+		nil,
+	)
+	result, err := conn.Search(request)
+	if err != nil {
+		return nil, fmt.Errorf("LDAP 查询失败")
+	}
+	if len(result.Entries) == 0 {
+		return nil, fmt.Errorf("账号不存在")
+	}
+	if len(result.Entries) > 1 {
+		return nil, fmt.Errorf("LDAP 返回了多条同名账号")
+	}
+	return result.Entries[0], nil
+}
+
+func searchLDAPUserByEmail(conn *ldap.Conn, cfg config.LDAPConfig, email string) (*ldap.Entry, error) {
+	emailField := strings.TrimSpace(cfg.EmailField)
+	if emailField == "" {
+		emailField = "mail"
+	}
+	request := ldap.NewSearchRequest(
+		cfg.BaseDN,
+		ldap.ScopeWholeSubtree,
+		ldap.NeverDerefAliases,
+		2,
+		5,
+		false,
+		fmt.Sprintf("(%s=%s)", emailField, ldap.EscapeFilter(strings.TrimSpace(email))),
+		compactStrings([]string{
+			emailField,
+			strings.TrimSpace(cfg.UserNameField),
+			strings.TrimSpace(cfg.GroupField),
+			"cn",
+		}),
 		nil,
 	)
 	result, err := conn.Search(request)
