@@ -97,6 +97,7 @@
     .form { display:grid; gap:16px; grid-template-columns:repeat(2,minmax(0,1fr)); }
     .field { display:grid; gap:6px; }
     .field label { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; font-weight:600; }
+    .required-mark { color:#b42318; margin-left:4px; font-weight:700; }
     .field input, .field select, .field textarea {
       min-height:42px; padding:0 12px; border:1px solid var(--line); border-radius:12px; background:#fff; color:var(--ink); font-size:14px;
     }
@@ -220,10 +221,12 @@
                   data-enabled="{{ if .Enabled }}true{{ else }}false{{ end }}"
                 >编辑</button>
                 <form method="post" action="/admin/nodes/rotate-token" onsubmit="return confirm('确认重置该节点的 AgentToken？重置后 node-agent 需要同步更新 token。');">
+                  <input type="hidden" name="csrf_token" value="{{ $.CSRFToken }}">
                   <input type="hidden" name="node_id" value="{{ .ID }}">
                   <button class="warn" type="submit">重置Token</button>
                 </form>
                 <form method="post" action="/admin/nodes/delete" onsubmit="return confirm('确认删除该节点？');">
+                  <input type="hidden" name="csrf_token" value="{{ $.CSRFToken }}">
                   <input type="hidden" name="node_id" value="{{ .ID }}">
                   <button class="delete" type="submit">删除</button>
                 </form>
@@ -243,11 +246,12 @@
         <button type="button" class="close-modal">关闭</button>
       </div>
       <form method="post" action="/admin/nodes/create">
+        <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
         <div class="dialog-body">
           <div class="form">
             <div class="field">
-              <label>节点名称</label>
-              <input type="text" name="name">
+              <label>节点名称<span class="required-mark">*</span></label>
+              <input type="text" name="name" required>
             </div>
             <div class="field">
               <label>节点分组</label>
@@ -275,12 +279,12 @@
               <input type="text" name="traffic_rate" value="1.0">
             </div>
             <div class="field">
-              <label>服务器地址</label>
-              <input type="text" name="host">
+              <label>服务器地址<span class="required-mark">*</span></label>
+              <input type="text" name="host" required>
             </div>
             <div class="field">
-              <label>端口</label>
-              <input type="text" name="port">
+              <label>端口<span class="required-mark">*</span></label>
+              <input type="text" name="port" required>
             </div>
             <div class="field">
               <label>安全层</label>
@@ -378,12 +382,13 @@
         <button type="button" class="close-modal">关闭</button>
       </div>
       <form method="post" action="/admin/nodes/update">
+        <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
         <input type="hidden" name="node_id" id="edit-node-id">
         <div class="dialog-body">
           <div class="form">
             <div class="field">
-              <label>节点名称</label>
-              <input type="text" name="name" id="edit-node-name">
+              <label>节点名称<span class="required-mark">*</span></label>
+              <input type="text" name="name" id="edit-node-name" required>
             </div>
             <div class="field">
               <label>节点分组</label>
@@ -411,12 +416,12 @@
               <input type="text" name="traffic_rate" id="edit-node-traffic-rate">
             </div>
             <div class="field">
-              <label>服务器地址</label>
-              <input type="text" name="host" id="edit-node-host">
+              <label>服务器地址<span class="required-mark">*</span></label>
+              <input type="text" name="host" id="edit-node-host" required>
             </div>
             <div class="field">
-              <label>端口</label>
-              <input type="text" name="port" id="edit-node-port">
+              <label>端口<span class="required-mark">*</span></label>
+              <input type="text" name="port" id="edit-node-port" required>
             </div>
             <div class="field">
               <label>安全层</label>

@@ -1,7 +1,10 @@
 package httpserver
 
 import (
+	"crypto/rand"
+	"crypto/subtle"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -25,6 +28,17 @@ import (
 
 //go:embed templates/*.gohtml
 var templateFS embed.FS
+
+var ldapConnectivityTest = auth.TestLDAPConnectivity
+
+const (
+	oidcStateCookieName = "ecp_oidc_state"
+	oidcNonceCookieName = "ecp_oidc_nonce"
+	oidcStateTTL        = 5 * time.Minute
+	csrfCookieName      = "ecp_csrf"
+	csrfFormFieldName   = "csrf_token"
+	csrfTokenTTL        = 12 * time.Hour
+)
 
 type Server struct {
 	tmpl         *template.Template
@@ -100,6 +114,7 @@ func New(cfgManager *config.Manager, authService *auth.Service, userService *use
 	mux.HandleFunc("/admin/permissions/create", s.handlePermissionCreate)
 	mux.HandleFunc("/admin/permissions/update", s.handlePermissionUpdate)
 	mux.HandleFunc("/admin/permissions/delete", s.handlePermissionDelete)
+	mux.HandleFunc("/admin/permissions/reorder", s.handlePermissionReorder)
 	mux.HandleFunc("/admin/nodes", s.handleAdminNodes)
 	mux.HandleFunc("/admin/nodes/create", s.handleNodeCreate)
 	mux.HandleFunc("/admin/nodes/update", s.handleNodeUpdate)
@@ -113,6 +128,7 @@ func New(cfgManager *config.Manager, authService *auth.Service, userService *use
 	mux.HandleFunc("/admin/audit/users/search", s.handleAdminAuditUserSearch)
 	mux.HandleFunc("/admin/settings", s.handleAdminSettings)
 	mux.HandleFunc("/admin/settings/save", s.handleSettingsSave)
+	mux.HandleFunc("/admin/settings/test-ldap", s.handleLDAPConnectivityTest)
 	mux.HandleFunc("/admin/logs", s.handleAdminLogs)
 
 	return noCache(mux)
@@ -153,20 +169,28 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/user", http.StatusFound)
 		return
 	}
+	cfg := s.cfgManager.Current()
 	activeTab := strings.TrimSpace(r.URL.Query().Get("tab"))
+	if activeTab == "sso" && !cfg.Auth.OIDCActive() {
+		activeTab = "ldap"
+	}
 	if activeTab != "sso" {
 		activeTab = "ldap"
 	}
-	_ = s.tmpl.ExecuteTemplate(w, "login.gohtml", map[string]any{
+	data := s.withCSRFToken(w, r, map[string]any{
 		"Title":          "统一登录",
-		"EnableLDAP":     true,
-		"EnableOIDC":     true,
+		"EnableLDAP":     cfg.Auth.LDAPActive(),
+		"EnableOIDC":     cfg.Auth.OIDCActive(),
 		"Host":           "",
 		"PublicPanelURL": "/user",
 		"ActiveTab":      activeTab,
 		"Error":          strings.TrimSpace(r.URL.Query().Get("error")),
 		"Username":       strings.TrimSpace(r.URL.Query().Get("username")),
 	})
+	if data == nil {
+		return
+	}
+	_ = s.tmpl.ExecuteTemplate(w, "login.gohtml", data)
 }
 
 func (s *Server) handleLDAPLogin(w http.ResponseWriter, r *http.Request) {
@@ -174,8 +198,11 @@ func (s *Server) handleLDAPLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if !requireCSRF(w, r) {
+		return
+	}
 	username := strings.TrimSpace(r.FormValue("username"))
-	if !s.authService.HasLocalAccount(username) && !s.cfgManager.Current().Auth.LDAPEnabled {
+	if !s.authService.HasLocalAccount(username) && !s.cfgManager.Current().Auth.LDAPActive() {
 		redirectToLogin(w, r, "ldap", username, "LDAP 登录当前未启用")
 		return
 	}
@@ -186,7 +213,7 @@ func (s *Server) handleLDAPLogin(w http.ResponseWriter, r *http.Request) {
 		redirectToLogin(w, r, "ldap", username, err.Error())
 		return
 	}
-	s.authService.IssueSession(w, result.Session)
+	s.authService.IssueSession(w, r, result.Session)
 	s.auditService.Append("auth.login."+result.Session.Provider, "success", fmt.Sprintf("%s login success: %s", result.Session.Email, result.Decision.Reason))
 	if result.Session.IsAdmin {
 		http.Redirect(w, r, "/admin/dashboard", http.StatusFound)
@@ -196,32 +223,85 @@ func (s *Server) handleLDAPLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSSOScan(w http.ResponseWriter, r *http.Request) {
-	if !s.cfgManager.Current().Auth.OIDCEnabled {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.cfgManager.Current().Auth.OIDCActive() {
 		redirectToLogin(w, r, "sso", "", "SSO 登录当前未启用")
 		return
 	}
+	state, nonce, err := issueOIDCAuthCookies(w, r)
+	if err != nil {
+		http.Error(w, "failed to initialize oidc state", http.StatusInternalServerError)
+		return
+	}
+	cfg := s.cfgManager.Current().Auth
+	if !cfg.DemoDirectoryEnabled {
+		target, err := oidcAuthRedirectURL(r.Context(), cfg, state, nonce)
+		if err != nil {
+			redirectToLogin(w, r, "sso", "", "SSO 登录初始化失败")
+			return
+		}
+		http.Redirect(w, r, target, http.StatusFound)
+		return
+	}
 	_ = s.tmpl.ExecuteTemplate(w, "sso_scan.gohtml", map[string]any{
-		"Title": "SSO 登录",
+		"Title":            "SSO 登录",
+		"AdminCallbackURL": "/callback/enterprise?email=admin@company.com&state=" + url.QueryEscape(state),
+		"UserCallbackURL":  "/callback/enterprise?email=alice@company.com&state=" + url.QueryEscape(state),
 	})
 }
 
 func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
-	if !s.cfgManager.Current().Auth.OIDCEnabled {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !s.cfgManager.Current().Auth.OIDCActive() {
 		redirectToLogin(w, r, "sso", "", "SSO 登录当前未启用")
 		return
 	}
-	email := strings.TrimSpace(r.URL.Query().Get("email"))
-	if email == "" {
-		redirectToLogin(w, r, "sso", "", "SSO 回调缺少邮箱信息")
+	nonce, ok := consumeOIDCAuthCookies(w, r)
+	if !ok {
+		redirectToLogin(w, r, "sso", "", "SSO 登录状态校验失败，请重新发起登录")
 		return
 	}
-	result, err := s.authService.LoginOIDC(email)
+	cfg := s.cfgManager.Current().Auth
+	var (
+		result auth.LoginResult
+		err    error
+		actor  string
+	)
+	if cfg.DemoDirectoryEnabled {
+		email := strings.TrimSpace(r.URL.Query().Get("email"))
+		if email == "" {
+			redirectToLogin(w, r, "sso", "", "SSO 回调缺少邮箱信息")
+			return
+		}
+		actor = email
+		result, err = s.authService.LoginOIDC(email)
+	} else {
+		code := strings.TrimSpace(r.URL.Query().Get("code"))
+		if code == "" {
+			redirectToLogin(w, r, "sso", "", "SSO 回调缺少授权码")
+			return
+		}
+		subject, exchangeErr := exchangeOIDCCode(r.Context(), cfg, code, nonce)
+		if exchangeErr != nil {
+			s.auditService.Append("auth.login.oidc", "deny", fmt.Sprintf("%s login denied: %s", normalizeActor("oidc"), exchangeErr.Error()))
+			redirectToLogin(w, r, "sso", "", "SSO 登录失败")
+			return
+		}
+		actor = subject.Email
+		result, err = s.authService.LoginOIDCSubject(subject)
+	}
 	if err != nil {
-		s.auditService.Append("auth.login.oidc", "deny", fmt.Sprintf("%s login denied: %s", normalizeActor(email), err.Error()))
+		s.auditService.Append("auth.login.oidc", "deny", fmt.Sprintf("%s login denied: %s", normalizeActor(actor), err.Error()))
 		redirectToLogin(w, r, "sso", "", err.Error())
 		return
 	}
-	s.authService.IssueSession(w, result.Session)
+	s.authService.IssueSession(w, r, result.Session)
 	s.auditService.Append("auth.login.oidc", "success", fmt.Sprintf("%s login success: %s", result.Session.Email, result.Decision.Reason))
 	if result.Session.IsAdmin {
 		http.Redirect(w, r, "/admin/dashboard", http.StatusFound)
@@ -624,7 +704,7 @@ func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	currentUsers, archivedUsers := s.userService.CurrentAndArchived()
-	_ = s.tmpl.ExecuteTemplate(w, "admin_users.gohtml", map[string]any{
+	data := s.withCSRFToken(w, r, map[string]any{
 		"Title":          "用户列表",
 		"CurrentAdmin":   session.Email,
 		"SidebarSection": "users",
@@ -634,11 +714,22 @@ func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 		"LocalUserCount": len(currentUsers) + len(archivedUsers),
 		"ArchivedCount":  len(archivedUsers),
 	})
+	if data == nil {
+		return
+	}
+	_ = s.tmpl.ExecuteTemplate(w, "admin_users.gohtml", data)
 }
 
 func (s *Server) handleArchive(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	session, ok := s.requireAdmin(w, r)
 	if !ok {
+		return
+	}
+	if !requireCSRF(w, r) {
 		return
 	}
 	id, _ := strconv.ParseInt(r.FormValue("user_id"), 10, 64)
@@ -648,8 +739,15 @@ func (s *Server) handleArchive(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	session, ok := s.requireAdmin(w, r)
 	if !ok {
+		return
+	}
+	if !requireCSRF(w, r) {
 		return
 	}
 	id, _ := strconv.ParseInt(r.FormValue("user_id"), 10, 64)
@@ -659,8 +757,15 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
 	session, ok := s.requireAdmin(w, r)
 	if !ok {
+		return
+	}
+	if !requireCSRF(w, r) {
 		return
 	}
 	id, _ := strconv.ParseInt(r.FormValue("user_id"), 10, 64)
@@ -685,23 +790,50 @@ func (s *Server) handleAdminPermissions(w http.ResponseWriter, r *http.Request) 
 		DN      string
 		Current bool
 	}
+	type targetOptionView struct {
+		Label string
+		Value string
+	}
 	type ruleView struct {
-		ID           int64
-		Name         string
-		MatchType    string
-		MatchTargets []string
-		Policy       string
-		Enabled      bool
-		Selected     bool
+		ID                int64
+		Name              string
+		MatchType         string
+		MatchTargets      []string
+		MatchTargetLabels []string
+		Policy            string
+		Enabled           bool
+		Selected          bool
 	}
 	treeNodes := s.permService.Tree(selectedDN)
+	groupOptions := s.permService.GroupOptions()
+	userOptions := s.permService.UserOptions()
+	ouLabels := make(map[string]string, len(treeNodes))
 	tree := make([]treeNodeView, 0, len(treeNodes))
 	for _, node := range treeNodes {
+		ouLabels[strings.ToUpper(strings.TrimSpace(node.DN))] = node.Name
 		tree = append(tree, treeNodeView{
 			Name:    node.Name,
 			Level:   node.Depth,
 			DN:      node.DN,
 			Current: node.Selected,
+		})
+	}
+	groupLabels := make(map[string]string, len(groupOptions))
+	groupTargetOptions := make([]targetOptionView, 0, len(groupOptions))
+	for _, item := range groupOptions {
+		groupLabels[strings.ToUpper(strings.TrimSpace(item.Value))] = item.Label
+		groupTargetOptions = append(groupTargetOptions, targetOptionView{
+			Label: item.Label,
+			Value: item.Value,
+		})
+	}
+	userLabels := make(map[string]string, len(userOptions))
+	userTargetOptions := make([]targetOptionView, 0, len(userOptions))
+	for _, item := range userOptions {
+		userLabels[strings.ToLower(strings.TrimSpace(item.Value))] = item.Label
+		userTargetOptions = append(userTargetOptions, targetOptionView{
+			Label: item.Label,
+			Value: item.Value,
 		})
 	}
 	rulesData := s.permService.Rules()
@@ -712,28 +844,77 @@ func (s *Server) handleAdminPermissions(w http.ResponseWriter, r *http.Request) 
 			selected = rule.ID == selectedRuleID
 		}
 		rules = append(rules, ruleView{
-			ID:           rule.ID,
-			Name:         rule.Name,
-			MatchType:    rule.MatchType,
-			MatchTargets: rule.Targets,
-			Policy:       rule.Policy,
-			Enabled:      rule.Enabled,
-			Selected:     selected,
+			ID:                rule.ID,
+			Name:              rule.Name,
+			MatchType:         rule.MatchType,
+			MatchTargets:      rule.Targets,
+			MatchTargetLabels: permissionTargetLabels(rule.MatchType, rule.Targets, ouLabels, groupLabels, userLabels),
+			Policy:            rule.Policy,
+			Enabled:           rule.Enabled,
+			Selected:          selected,
 		})
 	}
-	_ = s.tmpl.ExecuteTemplate(w, "admin_permissions.gohtml", map[string]any{
+	data := s.withCSRFToken(w, r, map[string]any{
 		"Title":          "权限控制",
 		"CurrentAdmin":   session.Email,
 		"SidebarSection": "permissions",
 		"Now":            "now",
 		"Tree":           tree,
+		"GroupOptions":   groupTargetOptions,
+		"UserOptions":    userTargetOptions,
 		"Rules":          rules,
 		"SelectedOUDN":   selectedDN,
 		"SelectedOUName": ouNameFromDN(selectedDN),
-		"DefaultPolicy":  s.permService.DefaultPolicy(),
 		"Notice":         strings.TrimSpace(r.URL.Query().Get("notice")),
 		"Error":          strings.TrimSpace(r.URL.Query().Get("error")),
 	})
+	if data == nil {
+		return
+	}
+	_ = s.tmpl.ExecuteTemplate(w, "admin_permissions.gohtml", data)
+}
+
+func permissionTargetLabels(matchType string, rawTargets []string, ouLabels, groupLabels, userLabels map[string]string) []string {
+	out := make([]string, 0, len(rawTargets))
+	kind := normalizePermissionMatchType(matchType)
+	for _, raw := range rawTargets {
+		value := strings.TrimSpace(raw)
+		if value == "" {
+			continue
+		}
+		switch kind {
+		case permissions.MatchTypeOU:
+			if label, ok := ouLabels[strings.ToUpper(value)]; ok && strings.TrimSpace(label) != "" {
+				out = append(out, label)
+				continue
+			}
+		case permissions.MatchTypeGroup:
+			if label, ok := groupLabels[strings.ToUpper(value)]; ok && strings.TrimSpace(label) != "" {
+				out = append(out, label)
+				continue
+			}
+		case permissions.MatchTypeUser:
+			if label, ok := userLabels[strings.ToLower(value)]; ok && strings.TrimSpace(label) != "" {
+				out = append(out, label)
+				continue
+			}
+		}
+		out = append(out, value)
+	}
+	return out
+}
+
+func normalizePermissionMatchType(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "ou":
+		return permissions.MatchTypeOU
+	case "group", "groups", "用户组":
+		return permissions.MatchTypeGroup
+	case "user", "users", "用户":
+		return permissions.MatchTypeUser
+	default:
+		return strings.TrimSpace(value)
+	}
 }
 
 func (s *Server) handlePermissionCreate(w http.ResponseWriter, r *http.Request) {
@@ -743,6 +924,9 @@ func (s *Server) handlePermissionCreate(w http.ResponseWriter, r *http.Request) 
 	}
 	session, ok := s.requireAdmin(w, r)
 	if !ok {
+		return
+	}
+	if !requireCSRF(w, r) {
 		return
 	}
 	err := s.permService.Create(
@@ -774,6 +958,9 @@ func (s *Server) handlePermissionUpdate(w http.ResponseWriter, r *http.Request) 
 	}
 	session, ok := s.requireAdmin(w, r)
 	if !ok {
+		return
+	}
+	if !requireCSRF(w, r) {
 		return
 	}
 	id, _ := strconv.ParseInt(r.FormValue("rule_id"), 10, 64)
@@ -811,6 +998,9 @@ func (s *Server) handlePermissionDelete(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	if !requireCSRF(w, r) {
+		return
+	}
 	id, _ := strconv.ParseInt(r.FormValue("rule_id"), 10, 64)
 	err := s.permService.Delete(id)
 	if err != nil {
@@ -828,41 +1018,103 @@ func (s *Server) handlePermissionDelete(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+func (s *Server) handlePermissionReorder(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	session, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if !requireCSRF(w, r) {
+		return
+	}
+	raw := strings.TrimSpace(r.FormValue("rule_ids"))
+	if raw == "" {
+		redirectPermissions(w, r, permissionRedirectOptions{
+			Error: "规则顺序不能为空",
+		})
+		return
+	}
+	parts := strings.Split(raw, ",")
+	ids := make([]int64, 0, len(parts))
+	for _, part := range parts {
+		id, err := strconv.ParseInt(strings.TrimSpace(part), 10, 64)
+		if err != nil || id <= 0 {
+			redirectPermissions(w, r, permissionRedirectOptions{
+				Error: "规则顺序格式不正确",
+			})
+			return
+		}
+		ids = append(ids, id)
+	}
+	if err := s.permService.Reorder(ids); err != nil {
+		s.auditService.Append("permission.rule.reorder", "error", fmt.Sprintf("%s failed to reorder permission rules: %s", session.Email, err.Error()))
+		redirectPermissions(w, r, permissionRedirectOptions{
+			Error: err.Error(),
+		})
+		return
+	}
+	s.auditService.Append("permission.rule.reorder", "success", fmt.Sprintf("%s reordered permission rules", session.Email))
+	redirectPermissions(w, r, permissionRedirectOptions{
+		Notice: "规则顺序已更新",
+	})
+}
+
 func (s *Server) handleAdminSettings(w http.ResponseWriter, r *http.Request) {
 	session, ok := s.requireAdmin(w, r)
 	if !ok {
 		return
 	}
 	cfg := s.cfgManager.Current()
-	_ = s.tmpl.ExecuteTemplate(w, "admin_settings.gohtml", map[string]any{
-		"Title":               "管理员设置",
-		"CurrentAdmin":        session.Email,
-		"SidebarSection":      "settings",
-		"Now":                 "now",
-		"Notice":              strings.TrimSpace(r.URL.Query().Get("notice")),
-		"Error":               strings.TrimSpace(r.URL.Query().Get("error")),
-		"LDAPEnabled":         cfg.Auth.LDAPEnabled,
-		"LDAPHost":            cfg.Auth.LDAP.Host,
-		"LDAPBaseDN":          cfg.Auth.LDAP.BaseDN,
-		"LDAPBindDN":          cfg.Auth.LDAP.BindDN,
-		"LDAPLoginField":      cfg.Auth.LDAP.LoginField,
-		"OIDCEnabled":         cfg.Auth.OIDCEnabled,
-		"OIDCIssuer":          cfg.Auth.OIDC.Issuer,
-		"OIDCClientID":        cfg.Auth.OIDC.ClientID,
-		"OIDCRedirect":        cfg.Auth.OIDC.RedirectURI,
-		"OIDCEmailClaim":      cfg.Auth.OIDC.EmailClaim,
-		"TrafficAuditEnabled": cfg.Audit.TrafficEnabled,
-		"AccessAuditEnabled":  cfg.Audit.AccessEnabled,
-		"DBEnabled":           cfg.Database.Enabled,
-		"DBDriver":            cfg.Database.Driver,
-		"DBSQLitePath":        cfg.Database.SQLitePath,
-		"DBHost":              cfg.Database.Host,
-		"DBPort":              cfg.Database.Port,
-		"DBName":              cfg.Database.Database,
-		"DBUser":              cfg.Database.Username,
-		"DBPassword":          cfg.Database.Password,
-		"DBSSLMode":           cfg.Database.SSLMode,
+	data := s.withCSRFToken(w, r, map[string]any{
+		"Title":                      "管理员设置",
+		"CurrentAdmin":               session.Email,
+		"SidebarSection":             "settings",
+		"Now":                        "now",
+		"Notice":                     strings.TrimSpace(r.URL.Query().Get("notice")),
+		"Error":                      strings.TrimSpace(r.URL.Query().Get("error")),
+		"LDAPEnabled":                cfg.Auth.LDAPEnabled,
+		"LDAPHost":                   cfg.Auth.LDAP.Host,
+		"LDAPBaseDN":                 cfg.Auth.LDAP.BaseDN,
+		"LDAPBindDN":                 cfg.Auth.LDAP.BindDN,
+		"LDAPLoginField":             cfg.Auth.LDAP.LoginField,
+		"LDAPUserFilter":             cfg.Auth.LDAP.UserFilter,
+		"LDAPUserNameField":          cfg.Auth.LDAP.UserNameField,
+		"LDAPEmailField":             cfg.Auth.LDAP.EmailField,
+		"LDAPGroupField":             cfg.Auth.LDAP.GroupField,
+		"LDAPStartTLS":               cfg.Auth.LDAP.StartTLS,
+		"LDAPInsecure":               cfg.Auth.LDAP.InsecureSkipVerify,
+		"OIDCEnabled":                cfg.Auth.OIDCEnabled,
+		"OIDCIssuer":                 cfg.Auth.OIDC.Issuer,
+		"OIDCClientID":               cfg.Auth.OIDC.ClientID,
+		"OIDCRedirect":               cfg.Auth.OIDC.RedirectURI,
+		"OIDCEmailClaim":             cfg.Auth.OIDC.EmailClaim,
+		"OIDCUserNameClaim":          cfg.Auth.OIDC.UserNameClaim,
+		"OIDCGroupsClaim":            cfg.Auth.OIDC.GroupsClaim,
+		"OIDCScopes":                 cfg.Auth.OIDC.Scopes,
+		"OIDCInsecure":               cfg.Auth.OIDC.InsecureSkipVerify,
+		"TrafficAuditEnabled":        cfg.Audit.TrafficEnabled,
+		"AccessAuditEnabled":         cfg.Audit.AccessEnabled,
+		"LogRetentionDays":           cfg.Audit.LogRetentionDays,
+		"TrafficRetentionDays":       cfg.Audit.TrafficRetentionDays,
+		"OnlineSessionRetentionDays": cfg.Audit.OnlineSessionRetentionDays,
+		"NodeEventRetentionDays":     cfg.Audit.NodeEventRetentionDays,
+		"AccessRetentionDays":        cfg.Audit.AccessRetentionDays,
+		"DBEnabled":                  cfg.Database.Enabled,
+		"DBDriver":                   cfg.Database.Driver,
+		"DBSQLitePath":               cfg.Database.SQLitePath,
+		"DBHost":                     cfg.Database.Host,
+		"DBPort":                     cfg.Database.Port,
+		"DBName":                     cfg.Database.Database,
+		"DBUser":                     cfg.Database.Username,
+		"DBSSLMode":                  cfg.Database.SSLMode,
 	})
+	if data == nil {
+		return
+	}
+	_ = s.tmpl.ExecuteTemplate(w, "admin_settings.gohtml", data)
 }
 
 func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
@@ -874,6 +1126,9 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !requireCSRF(w, r) {
+		return
+	}
 
 	cfg := s.cfgManager.Current()
 	section := strings.TrimSpace(r.FormValue("section"))
@@ -883,13 +1138,33 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		cfg.Auth.LDAP.Host = strings.TrimSpace(r.FormValue("ldap_host"))
 		cfg.Auth.LDAP.BaseDN = strings.TrimSpace(r.FormValue("ldap_base_dn"))
 		cfg.Auth.LDAP.BindDN = strings.TrimSpace(r.FormValue("ldap_bind_dn"))
+		cfg.Auth.LDAP.BindPassword = preserveSecretValue(cfg.Auth.LDAP.BindPassword, r.FormValue("ldap_bind_password"))
 		cfg.Auth.LDAP.LoginField = strings.TrimSpace(r.FormValue("ldap_login_field"))
+		cfg.Auth.LDAP.UserFilter = strings.TrimSpace(r.FormValue("ldap_user_filter"))
+		cfg.Auth.LDAP.UserNameField = strings.TrimSpace(r.FormValue("ldap_user_name_field"))
+		cfg.Auth.LDAP.EmailField = strings.TrimSpace(r.FormValue("ldap_email_field"))
+		cfg.Auth.LDAP.GroupField = strings.TrimSpace(r.FormValue("ldap_group_field"))
+		cfg.Auth.LDAP.StartTLS = r.FormValue("ldap_starttls") == "true"
+		cfg.Auth.LDAP.InsecureSkipVerify = r.FormValue("ldap_insecure_skip_verify") == "true"
+		if cfg.Auth.LDAPEnabled && !cfg.Auth.LDAPConfigured() {
+			redirectSettings(w, r, "LDAP 配置不完整，无法启用")
+			return
+		}
 	case "oidc":
 		cfg.Auth.OIDCEnabled = r.FormValue("enabled") == "true"
 		cfg.Auth.OIDC.Issuer = strings.TrimSpace(r.FormValue("oidc_issuer"))
 		cfg.Auth.OIDC.ClientID = strings.TrimSpace(r.FormValue("oidc_client_id"))
+		cfg.Auth.OIDC.ClientSecret = preserveSecretValue(cfg.Auth.OIDC.ClientSecret, r.FormValue("oidc_client_secret"))
 		cfg.Auth.OIDC.RedirectURI = strings.TrimSpace(r.FormValue("oidc_redirect_uri"))
 		cfg.Auth.OIDC.EmailClaim = strings.TrimSpace(r.FormValue("oidc_email_claim"))
+		cfg.Auth.OIDC.UserNameClaim = strings.TrimSpace(r.FormValue("oidc_user_name_claim"))
+		cfg.Auth.OIDC.GroupsClaim = strings.TrimSpace(r.FormValue("oidc_groups_claim"))
+		cfg.Auth.OIDC.Scopes = splitScopeValues(r.FormValue("oidc_scopes"))
+		cfg.Auth.OIDC.InsecureSkipVerify = r.FormValue("oidc_insecure_skip_verify") == "true"
+		if cfg.Auth.OIDCEnabled && !cfg.Auth.OIDCConfigured() {
+			redirectSettings(w, r, "SSO 配置不完整，无法启用")
+			return
+		}
 	case "database":
 		cfg.Database.Enabled = r.FormValue("enabled") == "true"
 		cfg.Database.Driver = strings.TrimSpace(r.FormValue("db_driver"))
@@ -897,7 +1172,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		cfg.Database.Host = strings.TrimSpace(r.FormValue("db_host"))
 		cfg.Database.Database = strings.TrimSpace(r.FormValue("db_name"))
 		cfg.Database.Username = strings.TrimSpace(r.FormValue("db_user"))
-		cfg.Database.Password = r.FormValue("db_password")
+		cfg.Database.Password = preserveSecretValue(cfg.Database.Password, r.FormValue("db_password"))
 		cfg.Database.SSLMode = strings.TrimSpace(r.FormValue("db_sslmode"))
 		if cfg.Database.Driver == "" {
 			cfg.Database.Driver = "sqlite"
@@ -918,6 +1193,32 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	case "audit":
 		cfg.Audit.TrafficEnabled = r.FormValue("traffic_enabled") == "true"
 		cfg.Audit.AccessEnabled = r.FormValue("access_enabled") == "true"
+		var err error
+		cfg.Audit.LogRetentionDays, err = preserveNonNegativeInt(cfg.Audit.LogRetentionDays, r.FormValue("log_retention_days"))
+		if err != nil {
+			redirectSettings(w, r, "系统日志保留天数不正确")
+			return
+		}
+		cfg.Audit.TrafficRetentionDays, err = preserveNonNegativeInt(cfg.Audit.TrafficRetentionDays, r.FormValue("traffic_retention_days"))
+		if err != nil {
+			redirectSettings(w, r, "流量审计保留天数不正确")
+			return
+		}
+		cfg.Audit.OnlineSessionRetentionDays, err = preserveNonNegativeInt(cfg.Audit.OnlineSessionRetentionDays, r.FormValue("online_session_retention_days"))
+		if err != nil {
+			redirectSettings(w, r, "在线会话保留天数不正确")
+			return
+		}
+		cfg.Audit.NodeEventRetentionDays, err = preserveNonNegativeInt(cfg.Audit.NodeEventRetentionDays, r.FormValue("node_event_retention_days"))
+		if err != nil {
+			redirectSettings(w, r, "节点运行时事件保留天数不正确")
+			return
+		}
+		cfg.Audit.AccessRetentionDays, err = preserveNonNegativeInt(cfg.Audit.AccessRetentionDays, r.FormValue("access_retention_days"))
+		if err != nil {
+			redirectSettings(w, r, "访问记录保留天数不正确")
+			return
+		}
 	default:
 		redirectSettings(w, r, "未知设置分组")
 		return
@@ -928,9 +1229,47 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		redirectSettings(w, r, "保存配置失败")
 		return
 	}
+	s.authService.UpdateConfig(cfg.Auth)
+	s.permService.UpdateConfig(cfg.Auth)
+	s.auditService.UpdateConfig(cfg.Audit)
 
 	s.auditService.Append("settings.save", "success", fmt.Sprintf("%s saved %s settings", session.Email, section))
-	redirectSettingsWithNotice(w, r, "配置已保存，重启后生效")
+	redirectSettingsWithNotice(w, r, settingsSavedNotice(section))
+}
+
+func (s *Server) handleLDAPConnectivityTest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	session, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	if !requireCSRF(w, r) {
+		return
+	}
+
+	authCfg := s.cfgManager.Current().Auth
+	authCfg.LDAP.Host = strings.TrimSpace(r.FormValue("ldap_host"))
+	authCfg.LDAP.BaseDN = strings.TrimSpace(r.FormValue("ldap_base_dn"))
+	authCfg.LDAP.BindDN = strings.TrimSpace(r.FormValue("ldap_bind_dn"))
+	authCfg.LDAP.BindPassword = preserveSecretValue(authCfg.LDAP.BindPassword, r.FormValue("ldap_bind_password"))
+	authCfg.LDAP.LoginField = strings.TrimSpace(r.FormValue("ldap_login_field"))
+	authCfg.LDAP.UserFilter = strings.TrimSpace(r.FormValue("ldap_user_filter"))
+	authCfg.LDAP.UserNameField = strings.TrimSpace(r.FormValue("ldap_user_name_field"))
+	authCfg.LDAP.EmailField = strings.TrimSpace(r.FormValue("ldap_email_field"))
+	authCfg.LDAP.GroupField = strings.TrimSpace(r.FormValue("ldap_group_field"))
+	authCfg.LDAP.StartTLS = r.FormValue("ldap_starttls") == "true"
+	authCfg.LDAP.InsecureSkipVerify = r.FormValue("ldap_insecure_skip_verify") == "true"
+	if err := ldapConnectivityTest(authCfg); err != nil {
+		s.auditService.Append("settings.ldap.test", "error", fmt.Sprintf("%s failed ldap connectivity test: %s", session.Email, err.Error()))
+		redirectSettings(w, r, "LDAP 连通性测试失败")
+		return
+	}
+
+	s.auditService.Append("settings.ldap.test", "success", fmt.Sprintf("%s verified ldap connectivity %s", session.Email, authCfg.LDAP.Host))
+	redirectSettingsWithNotice(w, r, "LDAP 连通性测试成功")
 }
 
 func (s *Server) handleAdminNodes(w http.ResponseWriter, r *http.Request) {
@@ -941,7 +1280,7 @@ func (s *Server) handleAdminNodes(w http.ResponseWriter, r *http.Request) {
 	total, online, enabled, onlineUsers := s.nodeService.Stats()
 	selectedNodeID, _ := strconv.ParseInt(r.URL.Query().Get("node_id"), 10, 64)
 	selectedNode := s.nodeService.ByID(selectedNodeID)
-	_ = s.tmpl.ExecuteTemplate(w, "admin_nodes.gohtml", map[string]any{
+	data := s.withCSRFToken(w, r, map[string]any{
 		"Title":          "节点",
 		"CurrentAdmin":   session.Email,
 		"SidebarSection": "nodes",
@@ -955,6 +1294,10 @@ func (s *Server) handleAdminNodes(w http.ResponseWriter, r *http.Request) {
 		"Notice":         strings.TrimSpace(r.URL.Query().Get("notice")),
 		"Error":          strings.TrimSpace(r.URL.Query().Get("error")),
 	})
+	if data == nil {
+		return
+	}
+	_ = s.tmpl.ExecuteTemplate(w, "admin_nodes.gohtml", data)
 }
 
 func (s *Server) handleNodeCreate(w http.ResponseWriter, r *http.Request) {
@@ -964,6 +1307,9 @@ func (s *Server) handleNodeCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	session, ok := s.requireAdmin(w, r)
 	if !ok {
+		return
+	}
+	if !requireCSRF(w, r) {
 		return
 	}
 	input, err := parseNodeInput(r)
@@ -989,6 +1335,9 @@ func (s *Server) handleNodeUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	session, ok := s.requireAdmin(w, r)
 	if !ok {
+		return
+	}
+	if !requireCSRF(w, r) {
 		return
 	}
 	id, _ := strconv.ParseInt(r.FormValue("node_id"), 10, 64)
@@ -1017,6 +1366,9 @@ func (s *Server) handleNodeDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !requireCSRF(w, r) {
+		return
+	}
 	id, _ := strconv.ParseInt(r.FormValue("node_id"), 10, 64)
 	err := s.nodeService.Delete(id)
 	if err != nil {
@@ -1037,15 +1389,18 @@ func (s *Server) handleNodeRotateToken(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !requireCSRF(w, r) {
+		return
+	}
 	id, _ := strconv.ParseInt(r.FormValue("node_id"), 10, 64)
-	token, err := s.nodeService.RegenerateAgentToken(id)
+	_, err := s.nodeService.RegenerateAgentToken(id)
 	if err != nil {
 		s.auditService.Append("node.rotate_token", "error", fmt.Sprintf("%s failed to rotate node token %d: %s", session.Email, id, err.Error()))
 		redirectNodes(w, r, id, "", err.Error())
 		return
 	}
 	s.auditService.Append("node.rotate_token", "success", fmt.Sprintf("%s rotated node token %d", session.Email, id))
-	redirectNodes(w, r, id, "AgentToken 已重置："+token, "")
+	redirectNodes(w, r, id, "AgentToken 已重置，请重新复制并更新 node-agent 配置", "")
 }
 
 func (s *Server) handleAdminSubscriptions(w http.ResponseWriter, r *http.Request) {
@@ -1067,7 +1422,7 @@ func (s *Server) handleAdminSubscriptions(w http.ResponseWriter, r *http.Request
 			enabledProfiles++
 		}
 	}
-	_ = s.tmpl.ExecuteTemplate(w, "admin_subscriptions.gohtml", map[string]any{
+	data := s.withCSRFToken(w, r, map[string]any{
 		"Title":           "订阅",
 		"CurrentAdmin":    session.Email,
 		"SidebarSection":  "subscriptions",
@@ -1083,6 +1438,10 @@ func (s *Server) handleAdminSubscriptions(w http.ResponseWriter, r *http.Request
 		"Notice":          strings.TrimSpace(r.URL.Query().Get("notice")),
 		"Error":           strings.TrimSpace(r.URL.Query().Get("error")),
 	})
+	if data == nil {
+		return
+	}
+	_ = s.tmpl.ExecuteTemplate(w, "admin_subscriptions.gohtml", data)
 }
 
 func (s *Server) handleSubscriptionProfileCreate(w http.ResponseWriter, r *http.Request) {
@@ -1092,6 +1451,9 @@ func (s *Server) handleSubscriptionProfileCreate(w http.ResponseWriter, r *http.
 	}
 	session, ok := s.requireAdmin(w, r)
 	if !ok {
+		return
+	}
+	if !requireCSRF(w, r) {
 		return
 	}
 	rules := splitLines(r.FormValue("rules"))
@@ -1124,6 +1486,9 @@ func (s *Server) handleSubscriptionProfileUpdate(w http.ResponseWriter, r *http.
 	if !ok {
 		return
 	}
+	if !requireCSRF(w, r) {
+		return
+	}
 	id, _ := strconv.ParseInt(r.FormValue("profile_id"), 10, 64)
 	rules := splitLines(r.FormValue("rules"))
 	assignedNodeIDs := parseSelectedNodeIDs(r)
@@ -1154,6 +1519,9 @@ func (s *Server) handleSubscriptionProfileDelete(w http.ResponseWriter, r *http.
 	}
 	session, ok := s.requireAdmin(w, r)
 	if !ok {
+		return
+	}
+	if !requireCSRF(w, r) {
 		return
 	}
 	id, _ := strconv.ParseInt(r.FormValue("profile_id"), 10, 64)
@@ -1249,7 +1617,7 @@ func (s *Server) handleAdminLogs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	type logView struct {
+	type systemLogView struct {
 		Time   string
 		Actor  string
 		Action string
@@ -1257,10 +1625,28 @@ func (s *Server) handleAdminLogs(w http.ResponseWriter, r *http.Request) {
 		Result string
 		Source string
 	}
+	type runtimeEventView struct {
+		Time       string
+		Node       string
+		Event      string
+		Level      string
+		LevelClass string
+		Message    string
+		Detail     string
+	}
+
+	activeView := strings.TrimSpace(r.URL.Query().Get("view"))
+	if activeView != "runtime" {
+		activeView = "system"
+	}
+	activeLevel := normalizeRuntimeEventLevel(r.URL.Query().Get("level"))
+	pageSize := normalizeAdminLogsLimit(r.URL.Query().Get("limit"))
+	page := normalizeAdminLogsPage(r.URL.Query().Get("page"))
+
 	rawLogs := s.auditService.List()
-	logs := make([]logView, 0, len(rawLogs))
+	systemLogs := make([]systemLogView, 0, len(rawLogs))
 	for _, row := range rawLogs {
-		logs = append(logs, logView{
+		systemLogs = append(systemLogs, systemLogView{
 			Time:   row.Time,
 			Actor:  "system",
 			Action: row.EventType,
@@ -1269,12 +1655,49 @@ func (s *Server) handleAdminLogs(w http.ResponseWriter, r *http.Request) {
 			Source: "control-plane",
 		})
 	}
+
+	rawRuntimeEvents := s.auditService.RecentNodeAudit(0)
+	runtimeEvents := make([]runtimeEventView, 0, len(rawRuntimeEvents))
+	for _, row := range rawRuntimeEvents {
+		if activeView == "runtime" && !matchesRuntimeEventLevel(row.Level, activeLevel) {
+			continue
+		}
+		runtimeEvents = append(runtimeEvents, runtimeEventView{
+			Time:       row.Time,
+			Node:       row.NodeName,
+			Event:      row.EventType,
+			Level:      normalizeRuntimeEventLevelLabel(row.Level),
+			LevelClass: runtimeEventLevelClass(row.Level),
+			Message:    row.Message,
+			Detail:     row.Detail,
+		})
+	}
+
+	total := len(systemLogs)
+	if activeView == "runtime" {
+		total = len(runtimeEvents)
+	}
+	pagination := buildAdminLogsPagination(activeView, activeLevel, total, page, pageSize)
+	systemLogs = paginateAuditRows(systemLogs, pagination.Page, pagination.PageSize)
+	runtimeEvents = paginateAuditRows(runtimeEvents, pagination.Page, pagination.PageSize)
+
 	_ = s.tmpl.ExecuteTemplate(w, "admin_logs.gohtml", map[string]any{
-		"Title":          "日志",
-		"CurrentAdmin":   session.Email,
-		"SidebarSection": "logs",
-		"Now":            "now",
-		"Logs":           logs,
+		"Title":                "日志",
+		"CurrentAdmin":         session.Email,
+		"SidebarSection":       "logs",
+		"Now":                  "now",
+		"ActiveView":           activeView,
+		"ActiveRuntimeLevel":   activeLevel,
+		"DisplayLimitOptions":  []int{50, 100, 200, 500},
+		"SystemLogsURL":        buildAdminLogsURL("system", "all", 1, pageSize),
+		"RuntimeEventsURL":     buildAdminLogsURL("runtime", activeLevel, 1, pageSize),
+		"RuntimeLevelAllURL":   buildAdminLogsURL("runtime", "all", 1, pageSize),
+		"RuntimeLevelInfoURL":  buildAdminLogsURL("runtime", "info", 1, pageSize),
+		"RuntimeLevelWarnURL":  buildAdminLogsURL("runtime", "warn", 1, pageSize),
+		"RuntimeLevelErrorURL": buildAdminLogsURL("runtime", "error", 1, pageSize),
+		"SystemLogs":           systemLogs,
+		"RuntimeEvents":        runtimeEvents,
+		"Pagination":           pagination,
 	})
 }
 
@@ -1408,6 +1831,76 @@ func redirectSettingsWithNotice(w http.ResponseWriter, r *http.Request, message 
 	http.Redirect(w, r, target, http.StatusFound)
 }
 
+func settingsSavedNotice(section string) string {
+	switch section {
+	case "ldap", "oidc", "audit":
+		return "配置已保存，立即生效"
+	default:
+		return "配置已保存，重启后生效"
+	}
+}
+
+func (s *Server) withCSRFToken(w http.ResponseWriter, r *http.Request, data map[string]any) map[string]any {
+	token, err := ensureCSRFCookie(w, r)
+	if err != nil {
+		http.Error(w, "failed to initialize csrf token", http.StatusInternalServerError)
+		return nil
+	}
+	data["CSRFToken"] = token
+	return data
+}
+
+func ensureCSRFCookie(w http.ResponseWriter, r *http.Request) (string, error) {
+	if r != nil {
+		if cookie, err := r.Cookie(csrfCookieName); err == nil {
+			token := strings.TrimSpace(cookie.Value)
+			if token != "" {
+				return token, nil
+			}
+		}
+	}
+
+	token, err := randomToken(32)
+	if err != nil {
+		return "", err
+	}
+	expiresAt := time.Now().Add(csrfTokenTTL)
+	http.SetCookie(w, &http.Cookie{
+		Name:     csrfCookieName,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   usesSecureCookies(r),
+		SameSite: http.SameSiteLaxMode,
+		Expires:  expiresAt,
+		MaxAge:   int(csrfTokenTTL.Seconds()),
+	})
+	return token, nil
+}
+
+func requireCSRF(w http.ResponseWriter, r *http.Request) bool {
+	cookie, err := r.Cookie(csrfCookieName)
+	if err != nil {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return false
+	}
+	expected := strings.TrimSpace(cookie.Value)
+	if expected == "" {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return false
+	}
+
+	provided := strings.TrimSpace(r.Header.Get("X-CSRF-Token"))
+	if provided == "" {
+		provided = strings.TrimSpace(r.FormValue(csrfFormFieldName))
+	}
+	if provided == "" || subtle.ConstantTimeCompare([]byte(expected), []byte(provided)) != 1 {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
 func redirectNodes(w http.ResponseWriter, r *http.Request, nodeID int64, notice, message string) {
 	target := "/admin/nodes"
 	values := url.Values{}
@@ -1499,14 +1992,15 @@ func parseNodeInput(r *http.Request) (nodes.Input, error) {
 }
 
 func (s *Server) requireNode(w http.ResponseWriter, r *http.Request) (nodes.Node, bool) {
-	token := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
-	if token == "" {
-		token = strings.TrimSpace(r.URL.Query().Get("token"))
-	}
+	token := bearerToken(r.Header.Get("Authorization"))
 	if token == "" {
 		token = strings.TrimSpace(r.Header.Get("X-Node-Token"))
 	}
 	if token == "" {
+		if strings.TrimSpace(r.URL.Query().Get("token")) != "" {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "node token query parameter is not allowed"})
+			return nodes.Node{}, false
+		}
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "missing node token"})
 		return nodes.Node{}, false
 	}
@@ -1520,6 +2014,283 @@ func (s *Server) requireNode(w http.ResponseWriter, r *http.Request) (nodes.Node
 		return nodes.Node{}, false
 	}
 	return *node, true
+}
+
+func issueOIDCAuthCookies(w http.ResponseWriter, r *http.Request) (string, string, error) {
+	state, err := randomToken(32)
+	if err != nil {
+		return "", "", err
+	}
+	nonce, err := randomToken(32)
+	if err != nil {
+		return "", "", err
+	}
+	expiresAt := time.Now().Add(oidcStateTTL)
+	http.SetCookie(w, &http.Cookie{
+		Name:     oidcStateCookieName,
+		Value:    state,
+		Path:     "/callback/enterprise",
+		HttpOnly: true,
+		Secure:   usesSecureCookies(r),
+		SameSite: http.SameSiteLaxMode,
+		Expires:  expiresAt,
+		MaxAge:   int(oidcStateTTL.Seconds()),
+	})
+	http.SetCookie(w, &http.Cookie{
+		Name:     oidcNonceCookieName,
+		Value:    nonce,
+		Path:     "/callback/enterprise",
+		HttpOnly: true,
+		Secure:   usesSecureCookies(r),
+		SameSite: http.SameSiteLaxMode,
+		Expires:  expiresAt,
+		MaxAge:   int(oidcStateTTL.Seconds()),
+	})
+	return state, nonce, nil
+}
+
+func consumeOIDCAuthCookies(w http.ResponseWriter, r *http.Request) (string, bool) {
+	queryState := strings.TrimSpace(r.URL.Query().Get("state"))
+	stateCookie, err := r.Cookie(oidcStateCookieName)
+	if err != nil {
+		clearOIDCAuthCookies(w, r)
+		return "", false
+	}
+	nonceCookie, err := r.Cookie(oidcNonceCookieName)
+	clearOIDCAuthCookies(w, r)
+	cookieState := strings.TrimSpace(stateCookie.Value)
+	if queryState == "" || cookieState == "" {
+		return "", false
+	}
+	if subtle.ConstantTimeCompare([]byte(queryState), []byte(cookieState)) != 1 {
+		return "", false
+	}
+	if err != nil {
+		return "", true
+	}
+	return strings.TrimSpace(nonceCookie.Value), true
+}
+
+func clearOIDCAuthCookies(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     oidcStateCookieName,
+		Value:    "",
+		Path:     "/callback/enterprise",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   usesSecureCookies(r),
+		SameSite: http.SameSiteLaxMode,
+	})
+	http.SetCookie(w, &http.Cookie{
+		Name:     oidcNonceCookieName,
+		Value:    "",
+		Path:     "/callback/enterprise",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   usesSecureCookies(r),
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func bearerToken(header string) string {
+	header = strings.TrimSpace(header)
+	if header == "" {
+		return ""
+	}
+	parts := strings.SplitN(header, " ", 2)
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		return ""
+	}
+	return strings.TrimSpace(parts[1])
+}
+
+func splitScopeValues(raw string) []string {
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == '\n' || r == '\r' || r == ' '
+	})
+	out := make([]string, 0, len(parts))
+	seen := map[string]struct{}{}
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if _, ok := seen[part]; ok {
+			continue
+		}
+		seen[part] = struct{}{}
+		out = append(out, part)
+	}
+	return out
+}
+
+func preserveSecretValue(current, submitted string) string {
+	if strings.TrimSpace(submitted) == "" {
+		return current
+	}
+	return submitted
+}
+
+func preserveNonNegativeInt(current int, submitted string) (int, error) {
+	submitted = strings.TrimSpace(submitted)
+	if submitted == "" {
+		return current, nil
+	}
+	value, err := strconv.Atoi(submitted)
+	if err != nil || value < 0 {
+		return 0, fmt.Errorf("invalid non-negative integer")
+	}
+	return value, nil
+}
+
+func normalizeRuntimeEventLevel(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "all":
+		return "all"
+	case "info":
+		return "info"
+	case "warn", "warning":
+		return "warn"
+	case "error", "fatal":
+		return "error"
+	default:
+		return "all"
+	}
+}
+
+func matchesRuntimeEventLevel(level, active string) bool {
+	if active == "all" {
+		return true
+	}
+	switch normalizeRuntimeEventLevel(level) {
+	case "warn":
+		return active == "warn"
+	case "error":
+		return active == "error"
+	case "info":
+		return active == "info"
+	default:
+		return false
+	}
+}
+
+func runtimeEventLevelClass(level string) string {
+	switch normalizeRuntimeEventLevel(level) {
+	case "warn":
+		return "level-warn"
+	case "error":
+		return "level-error"
+	default:
+		return "level-info"
+	}
+}
+
+func normalizeRuntimeEventLevelLabel(level string) string {
+	switch normalizeRuntimeEventLevel(level) {
+	case "warn":
+		return "WARN"
+	case "error":
+		return "ERROR"
+	default:
+		return "INFO"
+	}
+}
+
+func normalizeAdminLogsLimit(raw string) int {
+	switch strings.TrimSpace(raw) {
+	case "50":
+		return 50
+	case "200":
+		return 200
+	case "500":
+		return 500
+	default:
+		return 100
+	}
+}
+
+func normalizeAdminLogsPage(raw string) int {
+	page, _ := strconv.Atoi(strings.TrimSpace(raw))
+	if page <= 0 {
+		return 1
+	}
+	return page
+}
+
+func buildAdminLogsPagination(view, level string, total, page, pageSize int) auditPaginationView {
+	if pageSize <= 0 {
+		pageSize = 100
+	}
+	totalPages := 1
+	if total > 0 {
+		totalPages = (total + pageSize - 1) / pageSize
+	}
+	if page <= 0 {
+		page = 1
+	}
+	if page > totalPages {
+		page = totalPages
+	}
+
+	start := 0
+	end := 0
+	if total > 0 {
+		start = (page-1)*pageSize + 1
+		end = start + pageSize - 1
+		if end > total {
+			end = total
+		}
+	}
+
+	pagination := auditPaginationView{
+		Page:       page,
+		PageSize:   pageSize,
+		Total:      total,
+		TotalPages: totalPages,
+		Start:      start,
+		End:        end,
+		HasPrev:    page > 1,
+		HasNext:    page < totalPages,
+	}
+	if pagination.HasPrev {
+		pagination.PrevURL = buildAdminLogsURL(view, level, page-1, pageSize)
+	}
+	if pagination.HasNext {
+		pagination.NextURL = buildAdminLogsURL(view, level, page+1, pageSize)
+	}
+	return pagination
+}
+
+func buildAdminLogsURL(view, level string, page, limit int) string {
+	values := url.Values{}
+	values.Set("view", view)
+	values.Set("limit", strconv.Itoa(normalizeAdminLogsLimit(strconv.Itoa(limit))))
+	if page > 1 {
+		values.Set("page", strconv.Itoa(page))
+	}
+	if view == "runtime" {
+		values.Set("level", normalizeRuntimeEventLevel(level))
+	}
+	return "/admin/logs?" + values.Encode()
+}
+
+func usesSecureCookies(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.TLS != nil {
+		return true
+	}
+	forwardedProto := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Proto"), ",")[0])
+	return strings.EqualFold(forwardedProto, "https")
+}
+
+func randomToken(length int) (string, error) {
+	buf := make([]byte, (length/2)+1)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf)[:length], nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

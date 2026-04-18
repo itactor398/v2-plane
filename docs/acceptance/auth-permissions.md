@@ -50,13 +50,13 @@ make demo
 
 3. `alice / 任意密码`
    预期：
-   - 登录成功
+   - 在演示目录启用时登录成功
    - 跳转到 `/user`
    - 无法访问 `/admin/dashboard`
 
 4. `contractor / 任意密码`
    预期：
-   - 登录被拒绝
+   - 在演示目录启用时登录被拒绝
    - 返回登录页
 
 5. SSO demo
@@ -72,6 +72,7 @@ make demo
    - 使用 `admin` 登录
    - 打开 `/admin/permissions`
    - 为 `alice@company.com` 新增一条拒绝登录规则
+   - 将该规则拖到最上方并保存顺序
    - 退出后重新尝试 `alice`
    预期：
    - `alice` 被拒绝
@@ -86,3 +87,4 @@ make demo
    - 数据库设置区正常显示
    - SQLite 文件路径字段存在
    - PostgreSQL 选项存在
+   - 审计 retention 字段存在

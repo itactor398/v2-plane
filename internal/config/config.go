@@ -3,6 +3,9 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -32,30 +35,57 @@ type DatabaseConfig struct {
 }
 
 type AuthConfig struct {
-	LDAPEnabled   bool       `yaml:"ldap_enabled"`
-	OIDCEnabled   bool       `yaml:"oidc_enabled"`
-	DefaultPolicy string     `yaml:"default_policy"`
-	LDAP          LDAPConfig `yaml:"ldap"`
-	OIDC          OIDCConfig `yaml:"oidc"`
+	LDAPEnabled          bool             `yaml:"ldap_enabled"`
+	OIDCEnabled          bool             `yaml:"oidc_enabled"`
+	DefaultPolicy        string           `yaml:"default_policy"`
+	DemoDirectoryEnabled bool             `yaml:"demo_directory_enabled"`
+	SessionDurationHours int              `yaml:"session_duration_hours"`
+	LocalAdmin           LocalAdminConfig `yaml:"local_admin"`
+	LDAP                 LDAPConfig       `yaml:"ldap"`
+	OIDC                 OIDCConfig       `yaml:"oidc"`
+}
+
+type LocalAdminConfig struct {
+	Username string `yaml:"username"`
+	Password string `yaml:"password"`
+	Email    string `yaml:"email"`
+	UserName string `yaml:"user_name"`
 }
 
 type LDAPConfig struct {
-	Host       string `yaml:"host"`
-	BaseDN     string `yaml:"base_dn"`
-	BindDN     string `yaml:"bind_dn"`
-	LoginField string `yaml:"login_field"`
+	Host               string `yaml:"host"`
+	BaseDN             string `yaml:"base_dn"`
+	BindDN             string `yaml:"bind_dn"`
+	BindPassword       string `yaml:"bind_password"`
+	LoginField         string `yaml:"login_field"`
+	UserFilter         string `yaml:"user_filter"`
+	UserNameField      string `yaml:"user_name_field"`
+	EmailField         string `yaml:"email_field"`
+	GroupField         string `yaml:"group_field"`
+	StartTLS           bool   `yaml:"starttls"`
+	InsecureSkipVerify bool   `yaml:"insecure_skip_verify"`
 }
 
 type OIDCConfig struct {
-	Issuer      string `yaml:"issuer"`
-	ClientID    string `yaml:"client_id"`
-	RedirectURI string `yaml:"redirect_uri"`
-	EmailClaim  string `yaml:"email_claim"`
+	Issuer             string   `yaml:"issuer"`
+	ClientID           string   `yaml:"client_id"`
+	ClientSecret       string   `yaml:"client_secret"`
+	RedirectURI        string   `yaml:"redirect_uri"`
+	EmailClaim         string   `yaml:"email_claim"`
+	UserNameClaim      string   `yaml:"user_name_claim"`
+	GroupsClaim        string   `yaml:"groups_claim"`
+	Scopes             []string `yaml:"scopes"`
+	InsecureSkipVerify bool     `yaml:"insecure_skip_verify"`
 }
 
 type AuditConfig struct {
-	TrafficEnabled bool `yaml:"traffic_enabled"`
-	AccessEnabled  bool `yaml:"access_enabled"`
+	TrafficEnabled             bool `yaml:"traffic_enabled"`
+	AccessEnabled              bool `yaml:"access_enabled"`
+	LogRetentionDays           int  `yaml:"log_retention_days"`
+	TrafficRetentionDays       int  `yaml:"traffic_retention_days"`
+	OnlineSessionRetentionDays int  `yaml:"online_session_retention_days"`
+	NodeEventRetentionDays     int  `yaml:"node_event_retention_days"`
+	AccessRetentionDays        int  `yaml:"access_retention_days"`
 }
 
 func Default() Config {
@@ -76,25 +106,38 @@ func Default() Config {
 			SSLMode:    "disable",
 		},
 		Auth: AuthConfig{
-			LDAPEnabled:   true,
-			OIDCEnabled:   true,
-			DefaultPolicy: "deny",
+			LDAPEnabled:          false,
+			OIDCEnabled:          false,
+			DefaultPolicy:        "deny",
+			DemoDirectoryEnabled: false,
+			SessionDurationHours: 12,
+			LocalAdmin: LocalAdminConfig{
+				Username: "admin",
+				Password: "admin",
+				Email:    "admin@local",
+				UserName: "本地管理员",
+			},
 			LDAP: LDAPConfig{
-				Host:       "ad.company.com:636",
-				BaseDN:     "OU=Employees,DC=company,DC=com",
-				BindDN:     "CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com",
-				LoginField: "sAMAccountName",
+				LoginField:    "sAMAccountName",
+				UserNameField: "displayName",
+				EmailField:    "mail",
+				GroupField:    "memberOf",
 			},
 			OIDC: OIDCConfig{
-				Issuer:      "https://sso.company.com",
-				ClientID:    "v2-plane",
-				RedirectURI: "https://panel.company.com/_auth/callback/enterprise",
-				EmailClaim:  "email",
+				EmailClaim:    "email",
+				UserNameClaim: "preferred_username",
+				GroupsClaim:   "groups",
+				Scopes:        []string{"openid", "profile", "email"},
 			},
 		},
 		Audit: AuditConfig{
-			TrafficEnabled: true,
-			AccessEnabled:  true,
+			TrafficEnabled:             true,
+			AccessEnabled:              true,
+			LogRetentionDays:           180,
+			TrafficRetentionDays:       90,
+			OnlineSessionRetentionDays: 7,
+			NodeEventRetentionDays:     30,
+			AccessRetentionDays:        7,
 		},
 	}
 }
@@ -104,6 +147,7 @@ func Load(path string) (Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
+			applyEnvOverrides(&cfg)
 			return cfg, nil
 		}
 		return Config{}, err
@@ -111,6 +155,7 @@ func Load(path string) (Config, error) {
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return Config{}, err
 	}
+	applyEnvOverrides(&cfg)
 	return cfg, nil
 }
 
@@ -123,4 +168,56 @@ func Save(path string, cfg Config) error {
 		return err
 	}
 	return os.WriteFile(path, data, 0o644)
+}
+
+func (c AuthConfig) LDAPConfigured() bool {
+	return strings.TrimSpace(c.LDAP.Host) != "" &&
+		strings.TrimSpace(c.LDAP.BaseDN) != "" &&
+		strings.TrimSpace(c.LDAP.BindDN) != "" &&
+		strings.TrimSpace(c.LDAP.BindPassword) != "" &&
+		strings.TrimSpace(c.LDAP.LoginField) != ""
+}
+
+func (c AuthConfig) LDAPActive() bool {
+	return c.LDAPEnabled && c.LDAPConfigured()
+}
+
+func (c AuthConfig) OIDCConfigured() bool {
+	return strings.TrimSpace(c.OIDC.Issuer) != "" &&
+		strings.TrimSpace(c.OIDC.ClientID) != "" &&
+		strings.TrimSpace(c.OIDC.ClientSecret) != "" &&
+		strings.TrimSpace(c.OIDC.RedirectURI) != "" &&
+		strings.TrimSpace(c.OIDC.EmailClaim) != ""
+}
+
+func (c AuthConfig) OIDCActive() bool {
+	return c.OIDCEnabled && c.OIDCConfigured()
+}
+
+func (c AuthConfig) SessionDuration() time.Duration {
+	hours := c.SessionDurationHours
+	if hours <= 0 {
+		hours = 12
+	}
+	return time.Duration(hours) * time.Hour
+}
+
+func applyEnvOverrides(cfg *Config) {
+	if value := os.Getenv("V2_PLANE_LOCAL_ADMIN_PASSWORD"); value != "" {
+		cfg.Auth.LocalAdmin.Password = value
+	}
+	if value := os.Getenv("V2_PLANE_DB_PASSWORD"); value != "" {
+		cfg.Database.Password = value
+	}
+	if value := os.Getenv("V2_PLANE_LDAP_BIND_PASSWORD"); value != "" {
+		cfg.Auth.LDAP.BindPassword = value
+	}
+	if value := os.Getenv("V2_PLANE_OIDC_CLIENT_SECRET"); value != "" {
+		cfg.Auth.OIDC.ClientSecret = value
+	}
+	if value := os.Getenv("V2_PLANE_SESSION_DURATION_HOURS"); value != "" {
+		if hours, err := strconv.Atoi(strings.TrimSpace(value)); err == nil {
+			cfg.Auth.SessionDurationHours = hours
+		}
+	}
 }

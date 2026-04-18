@@ -268,6 +268,7 @@
                     data-assigned-node-ids="{{ joinInt64CSV .AssignedNodeIDs }}"
                   >编辑</button>
                   <form method="post" action="/admin/subscriptions/delete" onsubmit="return confirm('确认删除该模板？');">
+                    <input type="hidden" name="csrf_token" value="{{ $.CSRFToken }}">
                     <input type="hidden" name="profile_id" value="{{ .ID }}">
                     <button class="delete" type="submit">删除</button>
                   </form>
@@ -289,6 +290,7 @@
         <button type="button" class="close-modal">关闭</button>
       </div>
       <form method="post" action="/admin/subscriptions/create">
+        <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
         <div class="dialog-body">
           <div class="form">
             <div class="field">
@@ -366,6 +368,7 @@
         <button type="button" class="close-modal">关闭</button>
       </div>
       <form method="post" action="/admin/subscriptions/update">
+        <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
         <input type="hidden" name="profile_id" id="edit-profile-id">
         <div class="dialog-body">
           <div class="form">

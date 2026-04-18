@@ -51,7 +51,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 
 	aliceLogin := performRequest(t, handler, http.MethodPost, "/login/ldap", url.Values{
 		"username": {"alice"},
-		"password": {"anything"},
+		"password": {"alice-directory"},
 	}.Encode(), nil)
 	assertRedirect(t, aliceLogin, "/user")
 	aliceCookie := firstCookie(t, aliceLogin)
@@ -61,11 +61,16 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 
 	contractorLogin := performRequest(t, handler, http.MethodPost, "/login/ldap", url.Values{
 		"username": {"contractor"},
-		"password": {"anything"},
+		"password": {"contractor-directory"},
 	}.Encode(), nil)
 	assertRedirectPrefix(t, contractorLogin, "/login")
 
-	ssoLogin := performRequest(t, handler, http.MethodGet, "/callback/enterprise?email=alice@company.com", "", nil)
+	ssoPage := performRequest(t, handler, http.MethodGet, "/login/sso/enterprise", "", nil)
+	if ssoPage.Code != http.StatusOK {
+		t.Fatalf("expected sso page 200, got %d", ssoPage.Code)
+	}
+	ssoStateCookie := cookieByName(t, ssoPage, "ecp_oidc_state")
+	ssoLogin := performRequest(t, handler, http.MethodGet, "/callback/enterprise?email=alice@company.com&state="+url.QueryEscape(ssoStateCookie.Value), "", []*http.Cookie{ssoStateCookie})
 	assertRedirect(t, ssoLogin, "/user")
 
 	createRule := performRequest(t, handler, http.MethodPost, "/admin/permissions/create", url.Values{
@@ -78,9 +83,14 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	}.Encode(), []*http.Cookie{adminCookie})
 	assertRedirectPrefix(t, createRule, "/admin/permissions")
 
+	reorderRules := performRequest(t, handler, http.MethodPost, "/admin/permissions/reorder", url.Values{
+		"rule_ids": {"6,1,2,3,4,5"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, reorderRules, "/admin/permissions")
+
 	aliceDenied := performRequest(t, handler, http.MethodPost, "/login/ldap", url.Values{
 		"username": {"alice"},
-		"password": {"anything"},
+		"password": {"alice-directory"},
 	}.Encode(), nil)
 	assertRedirectPrefix(t, aliceDenied, "/login")
 
@@ -92,7 +102,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 
 	aliceRecovered := performRequest(t, handler, http.MethodPost, "/login/ldap", url.Values{
 		"username": {"alice"},
-		"password": {"anything"},
+		"password": {"alice-directory"},
 	}.Encode(), nil)
 	assertRedirect(t, aliceRecovered, "/user")
 
@@ -183,7 +193,15 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 
 	nodeToken := env.nodeService.ByID(1).AgentToken
 
-	nodeConfigReq := httptest.NewRequest(http.MethodGet, "/api/node/config?token="+url.QueryEscape(nodeToken), nil)
+	queryTokenReq := httptest.NewRequest(http.MethodGet, "/api/node/config?token="+url.QueryEscape(nodeToken), nil)
+	queryTokenRec := httptest.NewRecorder()
+	handler.ServeHTTP(queryTokenRec, queryTokenReq)
+	if queryTokenRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected query token auth to be rejected, got %d", queryTokenRec.Code)
+	}
+
+	nodeConfigReq := httptest.NewRequest(http.MethodGet, "/api/node/config", nil)
+	nodeConfigReq.Header.Set("Authorization", "Bearer "+nodeToken)
 	nodeConfigRec := httptest.NewRecorder()
 	handler.ServeHTTP(nodeConfigRec, nodeConfigReq)
 	if nodeConfigRec.Code != http.StatusOK {
@@ -193,7 +211,8 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	assertBodyContains(t, nodeConfigRec, "\"traffic_audit_enabled\":true")
 	assertBodyContains(t, nodeConfigRec, "\"access_audit_enabled\":true")
 
-	nodeUsersReq := httptest.NewRequest(http.MethodGet, "/api/node/users?token="+url.QueryEscape(nodeToken), nil)
+	nodeUsersReq := httptest.NewRequest(http.MethodGet, "/api/node/users", nil)
+	nodeUsersReq.Header.Set("Authorization", "Bearer "+nodeToken)
 	nodeUsersRec := httptest.NewRecorder()
 	handler.ServeHTTP(nodeUsersRec, nodeUsersReq)
 	if nodeUsersRec.Code != http.StatusOK {
@@ -201,14 +220,16 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	}
 	assertBodyContains(t, nodeUsersRec, "alice@company.com")
 
-	heartbeatReq := httptest.NewRequest(http.MethodPost, "/api/node/heartbeat?token="+url.QueryEscape(nodeToken), nil)
+	heartbeatReq := httptest.NewRequest(http.MethodPost, "/api/node/heartbeat", nil)
+	heartbeatReq.Header.Set("Authorization", "Bearer "+nodeToken)
 	heartbeatRec := httptest.NewRecorder()
 	handler.ServeHTTP(heartbeatRec, heartbeatReq)
 	if heartbeatRec.Code != http.StatusOK {
 		t.Fatalf("expected heartbeat 200, got %d", heartbeatRec.Code)
 	}
 
-	onlineReq := httptest.NewRequest(http.MethodPost, "/api/node/online?token="+url.QueryEscape(nodeToken), strings.NewReader(`{"online_users":42}`))
+	onlineReq := httptest.NewRequest(http.MethodPost, "/api/node/online", strings.NewReader(`{"online_users":42}`))
+	onlineReq.Header.Set("Authorization", "Bearer "+nodeToken)
 	onlineReq.Header.Set("Content-Type", "application/json")
 	onlineRec := httptest.NewRecorder()
 	handler.ServeHTTP(onlineRec, onlineReq)
@@ -216,7 +237,8 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 		t.Fatalf("expected online report 200, got %d", onlineRec.Code)
 	}
 
-	trafficReq := httptest.NewRequest(http.MethodPost, "/api/node/traffic?token="+url.QueryEscape(nodeToken), strings.NewReader(`{"records":[{"user_email":"alice@company.com","upload_mb":12,"download_mb":34,"source_ip":"1.1.1.1","location":"Tokyo"}]}`))
+	trafficReq := httptest.NewRequest(http.MethodPost, "/api/node/traffic", strings.NewReader(`{"records":[{"user_email":"alice@company.com","upload_mb":12,"download_mb":34,"source_ip":"1.1.1.1","location":"Tokyo"}]}`))
+	trafficReq.Header.Set("Authorization", "Bearer "+nodeToken)
 	trafficReq.Header.Set("Content-Type", "application/json")
 	trafficRec := httptest.NewRecorder()
 	handler.ServeHTTP(trafficRec, trafficReq)
@@ -234,7 +256,8 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	}.Encode(), []*http.Cookie{adminCookie})
 	assertRedirectPrefix(t, disableTrafficAudit, "/admin/settings")
 
-	trafficReq = httptest.NewRequest(http.MethodPost, "/api/node/traffic?token="+url.QueryEscape(nodeToken), strings.NewReader(`{"records":[{"user_email":"alice@company.com","upload_mb":20,"download_mb":40,"source_ip":"1.1.1.1","location":"Tokyo"}]}`))
+	trafficReq = httptest.NewRequest(http.MethodPost, "/api/node/traffic", strings.NewReader(`{"records":[{"user_email":"alice@company.com","upload_mb":20,"download_mb":40,"source_ip":"1.1.1.1","location":"Tokyo"}]}`))
+	trafficReq.Header.Set("Authorization", "Bearer "+nodeToken)
 	trafficReq.Header.Set("Content-Type", "application/json")
 	trafficRec = httptest.NewRecorder()
 	handler.ServeHTTP(trafficRec, trafficReq)
@@ -256,7 +279,8 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	assertRedirectPrefix(t, disableAccessAudit, "/admin/settings")
 
 	nodeConfigRec = httptest.NewRecorder()
-	nodeConfigReq = httptest.NewRequest(http.MethodGet, "/api/node/config?token="+url.QueryEscape(nodeToken), nil)
+	nodeConfigReq = httptest.NewRequest(http.MethodGet, "/api/node/config", nil)
+	nodeConfigReq.Header.Set("Authorization", "Bearer "+nodeToken)
 	handler.ServeHTTP(nodeConfigRec, nodeConfigReq)
 	if nodeConfigRec.Code != http.StatusOK {
 		t.Fatalf("expected node config 200 after audit toggle, got %d", nodeConfigRec.Code)
@@ -264,7 +288,8 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	assertBodyContains(t, nodeConfigRec, "\"traffic_audit_enabled\":true")
 	assertBodyContains(t, nodeConfigRec, "\"access_audit_enabled\":false")
 
-	onlineIPsReq := httptest.NewRequest(http.MethodPost, "/api/node/online-ips?token="+url.QueryEscape(nodeToken), strings.NewReader(`{"sessions":[{"user_email":"alice@company.com","source_ip":"1.1.1.1","last_seen_at":"2026-04-17 20:00:00","location":"Tokyo"}]}`))
+	onlineIPsReq := httptest.NewRequest(http.MethodPost, "/api/node/online-ips", strings.NewReader(`{"sessions":[{"user_email":"alice@company.com","source_ip":"1.1.1.1","last_seen_at":"2026-04-17 20:00:00","location":"Tokyo"}]}`))
+	onlineIPsReq.Header.Set("Authorization", "Bearer "+nodeToken)
 	onlineIPsReq.Header.Set("Content-Type", "application/json")
 	onlineIPsRec := httptest.NewRecorder()
 	handler.ServeHTTP(onlineIPsRec, onlineIPsReq)
@@ -272,7 +297,8 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 		t.Fatalf("expected online ip report 200, got %d", onlineIPsRec.Code)
 	}
 
-	nodeAuditReq := httptest.NewRequest(http.MethodPost, "/api/node/audit?token="+url.QueryEscape(nodeToken), strings.NewReader(`{"events":[{"level":"info","event_type":"runtime.reload","message":"xray config reloaded","detail":"sync once completed"}]}`))
+	nodeAuditReq := httptest.NewRequest(http.MethodPost, "/api/node/audit", strings.NewReader(`{"events":[{"level":"info","event_type":"runtime.reload","message":"xray config reloaded","detail":"sync once completed"}]}`))
+	nodeAuditReq.Header.Set("Authorization", "Bearer "+nodeToken)
 	nodeAuditReq.Header.Set("Content-Type", "application/json")
 	nodeAuditRec := httptest.NewRecorder()
 	handler.ServeHTTP(nodeAuditRec, nodeAuditReq)
@@ -280,7 +306,8 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 		t.Fatalf("expected node audit report 200, got %d", nodeAuditRec.Code)
 	}
 
-	accessReq := httptest.NewRequest(http.MethodPost, "/api/node/access?token="+url.QueryEscape(nodeToken), strings.NewReader(`{"records":[{"user_email":"alice@company.com","source_ip":"1.1.1.1","target":"tcp:chat.openai.com:443","target_host":"chat.openai.com","target_port":"443","network":"tcp","status":"accepted","detour":"inbound-main >> direct","occurred_at":"2026-04-17 20:01:02"},{"user_email":"alice@company.com","source_ip":"1.1.1.1","target":"udp:8.8.8.8:53","target_ip":"8.8.8.8","target_port":"53","network":"udp","status":"accepted","detour":"inbound-main >> direct","occurred_at":"2026-04-17 20:01:03"}]}`))
+	accessReq := httptest.NewRequest(http.MethodPost, "/api/node/access", strings.NewReader(`{"records":[{"user_email":"alice@company.com","source_ip":"1.1.1.1","target":"tcp:chat.openai.com:443","target_host":"chat.openai.com","target_port":"443","network":"tcp","status":"accepted","detour":"inbound-main >> direct","occurred_at":"2026-04-17 20:01:02"},{"user_email":"alice@company.com","source_ip":"1.1.1.1","target":"udp:8.8.8.8:53","target_ip":"8.8.8.8","target_port":"53","network":"udp","status":"accepted","detour":"inbound-main >> direct","occurred_at":"2026-04-17 20:01:03"}]}`))
+	accessReq.Header.Set("Authorization", "Bearer "+nodeToken)
 	accessReq.Header.Set("Content-Type", "application/json")
 	accessRec := httptest.NewRecorder()
 	handler.ServeHTTP(accessRec, accessReq)
@@ -335,8 +362,410 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	assertBodyContains(t, pagedAuditPage, "跳到")
 }
 
+func TestBootstrapLoginDefaultsToLocalAdminOnly(t *testing.T) {
+	env := newBootstrapSQLiteBackedEnv(t)
+
+	loginPage := performRequest(t, env.handler, http.MethodGet, "/login", "", nil)
+	if loginPage.Code != http.StatusOK {
+		t.Fatalf("expected login page 200, got %d", loginPage.Code)
+	}
+	assertBodyNotContains(t, loginPage, "/login/sso/enterprise")
+
+	ssoPage := performRequest(t, env.handler, http.MethodGet, "/login/sso/enterprise", "", nil)
+	assertRedirectPrefix(t, ssoPage, "/login?")
+
+	localAdminLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"admin"},
+	}.Encode(), nil)
+	assertRedirect(t, localAdminLogin, "/admin/dashboard")
+
+	ldapLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"alice"},
+		"password": {"alice-directory"},
+	}.Encode(), nil)
+	assertRedirectPrefix(t, ldapLogin, "/login?")
+}
+
+func TestAuthSettingsDriveLoginAvailabilityImmediately(t *testing.T) {
+	cfg := config.Default()
+	cfg.Auth.DemoDirectoryEnabled = true
+	env := newSQLiteBackedEnvWithConfig(t, cfg)
+
+	adminLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"admin"},
+	}.Encode(), nil)
+	adminCookie := firstCookie(t, adminLogin)
+
+	enableLDAP := performRequest(t, env.handler, http.MethodPost, "/admin/settings/save", url.Values{
+		"section":            {"ldap"},
+		"enabled":            {"true"},
+		"ldap_host":          {"ad.company.com:636"},
+		"ldap_base_dn":       {"OU=Employees,DC=company,DC=com"},
+		"ldap_bind_dn":       {"CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com"},
+		"ldap_bind_password": {"demo-bind-password"},
+		"ldap_login_field":   {"sAMAccountName"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, enableLDAP, "/admin/settings?")
+	if location := enableLDAP.Header().Get("Location"); !strings.Contains(location, "notice=") {
+		t.Fatalf("expected ldap save notice, got %s", location)
+	}
+
+	aliceLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"alice"},
+		"password": {"alice-directory"},
+	}.Encode(), nil)
+	assertRedirect(t, aliceLogin, "/user")
+
+	enableOIDC := performRequest(t, env.handler, http.MethodPost, "/admin/settings/save", url.Values{
+		"section":            {"oidc"},
+		"enabled":            {"true"},
+		"oidc_issuer":        {"https://sso.company.com"},
+		"oidc_client_id":     {"v2-plane"},
+		"oidc_client_secret": {"demo-oidc-secret"},
+		"oidc_redirect_uri":  {"https://panel.company.com/_auth/callback/enterprise"},
+		"oidc_email_claim":   {"email"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, enableOIDC, "/admin/settings?")
+
+	loginPage := performRequest(t, env.handler, http.MethodGet, "/login", "", nil)
+	assertBodyContains(t, loginPage, "/login/sso/enterprise")
+
+	ssoPage := performRequest(t, env.handler, http.MethodGet, "/login/sso/enterprise", "", nil)
+	if ssoPage.Code != http.StatusOK {
+		t.Fatalf("expected sso page 200 after enabling oidc, got %d", ssoPage.Code)
+	}
+}
+
+func TestAuthSettingsRejectIncompleteEnable(t *testing.T) {
+	env := newBootstrapSQLiteBackedEnv(t)
+
+	adminLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"admin"},
+	}.Encode(), nil)
+	adminCookie := firstCookie(t, adminLogin)
+
+	enableLDAP := performRequest(t, env.handler, http.MethodPost, "/admin/settings/save", url.Values{
+		"section":            {"ldap"},
+		"enabled":            {"true"},
+		"ldap_host":          {""},
+		"ldap_base_dn":       {"OU=Employees,DC=company,DC=com"},
+		"ldap_bind_dn":       {"CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com"},
+		"ldap_bind_password": {"demo-bind-password"},
+		"ldap_login_field":   {"sAMAccountName"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, enableLDAP, "/admin/settings?error=")
+
+	aliceLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"alice"},
+		"password": {"alice-directory"},
+	}.Encode(), nil)
+	assertRedirectPrefix(t, aliceLogin, "/login?")
+
+	enableOIDC := performRequest(t, env.handler, http.MethodPost, "/admin/settings/save", url.Values{
+		"section":            {"oidc"},
+		"enabled":            {"true"},
+		"oidc_issuer":        {""},
+		"oidc_client_id":     {"v2-plane"},
+		"oidc_client_secret": {"demo-oidc-secret"},
+		"oidc_redirect_uri":  {"https://panel.company.com/_auth/callback/enterprise"},
+		"oidc_email_claim":   {"email"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, enableOIDC, "/admin/settings?error=")
+
+	loginPage := performRequest(t, env.handler, http.MethodGet, "/login", "", nil)
+	assertBodyNotContains(t, loginPage, "/login/sso/enterprise")
+}
+
+func TestLDAPConnectivityTestFromSettings(t *testing.T) {
+	env := newBootstrapSQLiteBackedEnv(t)
+
+	previousConnectivityTest := ldapConnectivityTest
+	ldapConnectivityTest = func(_ config.AuthConfig) error {
+		return nil
+	}
+	defer func() {
+		ldapConnectivityTest = previousConnectivityTest
+	}()
+
+	adminLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"admin"},
+	}.Encode(), nil)
+	adminCookie := firstCookie(t, adminLogin)
+
+	settingsPage := performRequest(t, env.handler, http.MethodGet, "/admin/settings", "", []*http.Cookie{adminCookie})
+	assertBodyContains(t, settingsPage, "/admin/settings/test-ldap")
+
+	testConn := performRequest(t, env.handler, http.MethodPost, "/admin/settings/test-ldap", url.Values{
+		"section":            {"ldap"},
+		"ldap_host":          {"ad.company.com:636"},
+		"ldap_base_dn":       {"OU=Employees,DC=company,DC=com"},
+		"ldap_bind_dn":       {"CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com"},
+		"ldap_bind_password": {"demo-bind-password"},
+		"ldap_login_field":   {"sAMAccountName"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, testConn, "/admin/settings?")
+	if location := testConn.Header().Get("Location"); !strings.Contains(location, "notice=") {
+		t.Fatalf("expected ldap test notice, got %s", location)
+	}
+}
+
+func TestSettingsPageDoesNotRenderSensitiveValues(t *testing.T) {
+	env := newSQLiteBackedEnv(t)
+
+	adminLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"admin"},
+	}.Encode(), nil)
+	adminCookie := firstCookie(t, adminLogin)
+
+	settingsPage := performRequest(t, env.handler, http.MethodGet, "/admin/settings", "", []*http.Cookie{adminCookie})
+	if settingsPage.Code != http.StatusOK {
+		t.Fatalf("expected settings page 200, got %d", settingsPage.Code)
+	}
+
+	assertBodyNotContains(t, settingsPage, "demo-bind-password")
+	assertBodyNotContains(t, settingsPage, "demo-oidc-secret")
+	assertBodyNotContains(t, settingsPage, "demo-db-password")
+	assertBodyContains(t, settingsPage, "留空保持不变")
+}
+
+func TestSettingsSaveKeepsExistingSecretsWhenSubmittedBlank(t *testing.T) {
+	env := newSQLiteBackedEnv(t)
+
+	adminLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"admin"},
+	}.Encode(), nil)
+	adminCookie := firstCookie(t, adminLogin)
+
+	saveLDAP := performRequest(t, env.handler, http.MethodPost, "/admin/settings/save", url.Values{
+		"section":                   {"ldap"},
+		"enabled":                   {"true"},
+		"ldap_host":                 {"ad.company.com:636"},
+		"ldap_base_dn":              {"OU=Employees,DC=company,DC=com"},
+		"ldap_bind_dn":              {"CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com"},
+		"ldap_bind_password":        {""},
+		"ldap_login_field":          {"sAMAccountName"},
+		"ldap_user_name_field":      {"displayName"},
+		"ldap_email_field":          {"mail"},
+		"ldap_group_field":          {"memberOf"},
+		"ldap_user_filter":          {"(&(objectClass=user)(sAMAccountName={login}))"},
+		"ldap_starttls":             {"false"},
+		"ldap_insecure_skip_verify": {"false"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, saveLDAP, "/admin/settings?")
+
+	saveOIDC := performRequest(t, env.handler, http.MethodPost, "/admin/settings/save", url.Values{
+		"section":                   {"oidc"},
+		"enabled":                   {"true"},
+		"oidc_issuer":               {"https://sso.company.com"},
+		"oidc_client_id":            {"v2-plane"},
+		"oidc_client_secret":        {""},
+		"oidc_redirect_uri":         {"https://panel.company.com/_auth/callback/enterprise"},
+		"oidc_email_claim":          {"email"},
+		"oidc_user_name_claim":      {"preferred_username"},
+		"oidc_groups_claim":         {"groups"},
+		"oidc_scopes":               {"openid profile email"},
+		"oidc_insecure_skip_verify": {"false"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, saveOIDC, "/admin/settings?")
+
+	saveDB := performRequest(t, env.handler, http.MethodPost, "/admin/settings/save", url.Values{
+		"section":        {"database"},
+		"enabled":        {"true"},
+		"db_driver":      {"sqlite"},
+		"db_sqlite_path": {env.cfgManager.Current().Database.SQLitePath},
+		"db_host":        {"127.0.0.1"},
+		"db_name":        {"enterprise_control_plane"},
+		"db_user":        {"control_plane"},
+		"db_password":    {""},
+		"db_sslmode":     {"disable"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, saveDB, "/admin/settings?")
+
+	cfg := env.cfgManager.Current()
+	if cfg.Auth.LDAP.BindPassword != "demo-bind-password" {
+		t.Fatalf("expected ldap bind password to be preserved, got %q", cfg.Auth.LDAP.BindPassword)
+	}
+	if cfg.Auth.OIDC.ClientSecret != "demo-oidc-secret" {
+		t.Fatalf("expected oidc client secret to be preserved, got %q", cfg.Auth.OIDC.ClientSecret)
+	}
+	if cfg.Database.Password != "demo-db-password" {
+		t.Fatalf("expected db password to be preserved, got %q", cfg.Database.Password)
+	}
+}
+
+func TestAuditSettingsSaveRetentionValuesImmediately(t *testing.T) {
+	env := newSQLiteBackedEnv(t)
+
+	adminLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"admin"},
+	}.Encode(), nil)
+	adminCookie := firstCookie(t, adminLogin)
+
+	saveAudit := performRequest(t, env.handler, http.MethodPost, "/admin/settings/save", url.Values{
+		"section":                       {"audit"},
+		"traffic_enabled":               {"true"},
+		"access_enabled":                {"true"},
+		"log_retention_days":            {"120"},
+		"traffic_retention_days":        {"45"},
+		"online_session_retention_days": {"5"},
+		"node_event_retention_days":     {"21"},
+		"access_retention_days":         {"14"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, saveAudit, "/admin/settings")
+
+	cfg := env.cfgManager.Current()
+	if cfg.Audit.LogRetentionDays != 120 {
+		t.Fatalf("expected log retention 120, got %d", cfg.Audit.LogRetentionDays)
+	}
+	if cfg.Audit.TrafficRetentionDays != 45 {
+		t.Fatalf("expected traffic retention 45, got %d", cfg.Audit.TrafficRetentionDays)
+	}
+	if cfg.Audit.OnlineSessionRetentionDays != 5 {
+		t.Fatalf("expected online session retention 5, got %d", cfg.Audit.OnlineSessionRetentionDays)
+	}
+	if cfg.Audit.NodeEventRetentionDays != 21 {
+		t.Fatalf("expected node event retention 21, got %d", cfg.Audit.NodeEventRetentionDays)
+	}
+	if cfg.Audit.AccessRetentionDays != 14 {
+		t.Fatalf("expected access retention 14, got %d", cfg.Audit.AccessRetentionDays)
+	}
+}
+
+func TestAdminLogsSupportsSystemAndRuntimeViews(t *testing.T) {
+	env := newSQLiteBackedEnv(t)
+
+	adminLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"admin"},
+	}.Encode(), nil)
+	adminCookie := firstCookie(t, adminLogin)
+
+	settingsPage := performRequest(t, env.handler, http.MethodGet, "/admin/settings", "", []*http.Cookie{adminCookie})
+	if settingsPage.Code != http.StatusOK {
+		t.Fatalf("expected settings page 200, got %d", settingsPage.Code)
+	}
+	assertBodyContains(t, settingsPage, "系统日志保留天数")
+
+	systemLogsPage := performRequest(t, env.handler, http.MethodGet, "/admin/logs", "", []*http.Cookie{adminCookie})
+	if systemLogsPage.Code != http.StatusOK {
+		t.Fatalf("expected system logs page 200, got %d", systemLogsPage.Code)
+	}
+	assertBodyContains(t, systemLogsPage, "系统日志")
+	assertBodyContains(t, systemLogsPage, "control-plane")
+	assertBodyContains(t, systemLogsPage, "共 4 条")
+	assertBodyContains(t, systemLogsPage, "第 1 / 1 页")
+	assertBodyContains(t, systemLogsPage, "每页")
+	assertBodyContains(t, systemLogsPage, "跳到")
+	assertBodyContains(t, systemLogsPage, "上一页")
+	assertBodyContains(t, systemLogsPage, "下一页")
+
+	runtimeLogsPage := performRequest(t, env.handler, http.MethodGet, "/admin/logs?view=runtime", "", []*http.Cookie{adminCookie})
+	if runtimeLogsPage.Code != http.StatusOK {
+		t.Fatalf("expected runtime logs page 200, got %d", runtimeLogsPage.Code)
+	}
+	assertBodyContains(t, runtimeLogsPage, "节点运行时事件")
+	assertBodyContains(t, runtimeLogsPage, "按级别筛选")
+	assertBodyContains(t, runtimeLogsPage, "第 1 / 1 页")
+	assertBodyContains(t, runtimeLogsPage, "runtime.reload")
+	assertBodyContains(t, runtimeLogsPage, "xray config reloaded")
+	assertBodyContains(t, runtimeLogsPage, "level-info")
+
+	runtimeErrorLogsPage := performRequest(t, env.handler, http.MethodGet, "/admin/logs?view=runtime&level=error", "", []*http.Cookie{adminCookie})
+	if runtimeErrorLogsPage.Code != http.StatusOK {
+		t.Fatalf("expected runtime error logs page 200, got %d", runtimeErrorLogsPage.Code)
+	}
+	assertBodyContains(t, runtimeErrorLogsPage, "节点运行时事件")
+	assertBodyNotContains(t, runtimeErrorLogsPage, "runtime.reload")
+}
+
+func TestPermissionsAndNodeFormsExposeNewUIControls(t *testing.T) {
+	env := newSQLiteBackedEnv(t)
+
+	adminLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"admin"},
+	}.Encode(), nil)
+	adminCookie := firstCookie(t, adminLogin)
+
+	permissionsPage := performRequest(t, env.handler, http.MethodGet, "/admin/permissions", "", []*http.Cookie{adminCookie})
+	if permissionsPage.Code != http.StatusOK {
+		t.Fatalf("expected permissions page 200, got %d", permissionsPage.Code)
+	}
+	assertBodyContains(t, permissionsPage, "保存顺序")
+	assertBodyContains(t, permissionsPage, "选择 OU")
+	assertBodyContains(t, permissionsPage, "按名称或值搜索")
+	assertBodyContains(t, permissionsPage, "未匹配规则默认拒绝")
+
+	nodesPage := performRequest(t, env.handler, http.MethodGet, "/admin/nodes", "", []*http.Cookie{adminCookie})
+	if nodesPage.Code != http.StatusOK {
+		t.Fatalf("expected nodes page 200, got %d", nodesPage.Code)
+	}
+	assertBodyContains(t, nodesPage, "required-mark")
+	assertBodyContains(t, nodesPage, "节点名称<span class=\"required-mark\">*</span>")
+	assertBodyContains(t, nodesPage, "服务器地址<span class=\"required-mark\">*</span>")
+	assertBodyContains(t, nodesPage, "端口<span class=\"required-mark\">*</span>")
+}
+
+func TestLoginRejectsMissingCSRF(t *testing.T) {
+	env := newBootstrapSQLiteBackedEnv(t)
+
+	req := httptest.NewRequest(http.MethodPost, "/login/ldap", strings.NewReader(url.Values{
+		"username": {"admin"},
+		"password": {"admin"},
+	}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	env.handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected missing csrf login to be rejected, got %d", rec.Code)
+	}
+}
+
+func TestOIDCCallbackRequiresState(t *testing.T) {
+	env := newSQLiteBackedEnv(t)
+
+	callback := performRequest(t, env.handler, http.MethodGet, "/callback/enterprise?email=alice@company.com", "", nil)
+	assertRedirectPrefix(t, callback, "/login?")
+	if location := callback.Header().Get("Location"); !strings.Contains(location, "tab=sso") {
+		t.Fatalf("expected sso redirect, got %s", location)
+	}
+}
+
+func TestRotateNodeTokenDoesNotLeakInRedirect(t *testing.T) {
+	env := newSQLiteBackedEnv(t)
+
+	adminLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"admin"},
+	}.Encode(), nil)
+	adminCookie := firstCookie(t, adminLogin)
+	before := env.nodeService.ByID(1).AgentToken
+
+	rotate := performRequest(t, env.handler, http.MethodPost, "/admin/nodes/rotate-token", url.Values{
+		"node_id": {"1"},
+	}.Encode(), []*http.Cookie{adminCookie})
+	assertRedirectPrefix(t, rotate, "/admin/nodes?")
+	after := env.nodeService.ByID(1).AgentToken
+	if before == after {
+		t.Fatal("expected rotated node token to change")
+	}
+	location := rotate.Header().Get("Location")
+	if strings.Contains(location, before) || strings.Contains(location, after) {
+		t.Fatalf("expected redirect location not to leak node token, got %s", location)
+	}
+}
+
 type testEnv struct {
 	handler      http.Handler
+	cfgManager   *config.Manager
 	nodeService  *nodes.Service
 	auditService *audit.Service
 }
@@ -348,8 +777,39 @@ func newSQLiteBackedHandler(t *testing.T) http.Handler {
 func newSQLiteBackedEnv(t *testing.T) testEnv {
 	t.Helper()
 
-	dbPath := filepath.Join(t.TempDir(), "control-plane.db")
 	cfg := config.Default()
+	cfg.Auth.LDAPEnabled = true
+	cfg.Auth.OIDCEnabled = true
+	cfg.Auth.DemoDirectoryEnabled = true
+	cfg.Auth.LDAP.Host = "ad.company.com:636"
+	cfg.Auth.LDAP.BaseDN = "OU=Employees,DC=company,DC=com"
+	cfg.Auth.LDAP.BindDN = "CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com"
+	cfg.Auth.LDAP.BindPassword = "demo-bind-password"
+	cfg.Auth.LDAP.LoginField = "sAMAccountName"
+	cfg.Auth.LDAP.UserNameField = "displayName"
+	cfg.Auth.LDAP.EmailField = "mail"
+	cfg.Auth.LDAP.GroupField = "memberOf"
+	cfg.Auth.OIDC.Issuer = "https://sso.company.com"
+	cfg.Auth.OIDC.ClientID = "v2-plane"
+	cfg.Auth.OIDC.ClientSecret = "demo-oidc-secret"
+	cfg.Auth.OIDC.RedirectURI = "https://panel.company.com/_auth/callback/enterprise"
+	cfg.Auth.OIDC.EmailClaim = "email"
+	cfg.Auth.OIDC.UserNameClaim = "preferred_username"
+	cfg.Auth.OIDC.GroupsClaim = "groups"
+	cfg.Database.Password = "demo-db-password"
+	return newSQLiteBackedEnvWithConfig(t, cfg)
+}
+
+func newBootstrapSQLiteBackedEnv(t *testing.T) testEnv {
+	t.Helper()
+
+	return newSQLiteBackedEnvWithConfig(t, config.Default())
+}
+
+func newSQLiteBackedEnvWithConfig(t *testing.T, cfg config.Config) testEnv {
+	t.Helper()
+
+	dbPath := filepath.Join(t.TempDir(), "control-plane.db")
 	cfg.Database.Enabled = true
 	cfg.Database.Driver = "sqlite"
 	cfg.Database.SQLitePath = dbPath
@@ -366,24 +826,60 @@ func newSQLiteBackedEnv(t *testing.T) testEnv {
 	t.Cleanup(func() { _ = db.Close() })
 
 	userService := users.NewService(sqliteStore)
-	permissionService := permissions.NewService(sqliteStore)
-	nodeService := nodes.NewService(sqliteStore)
-	authService := auth.NewService(userService, permissionService)
-	subscriptionService := subscriptions.NewService(sqliteStore, userService, nodeService)
-	auditService := audit.NewService(sqliteStore)
+	permissionService := permissions.NewService(sqliteStore, cfg.Auth)
+	nodeService := nodes.NewService(sqliteStore, cfg.Auth)
+	authService, err := auth.NewService(cfg.Auth, sqliteStore, userService, permissionService)
+	if err != nil {
+		t.Fatalf("new auth service: %v", err)
+	}
+	subscriptionService := subscriptions.NewService(sqliteStore, userService, nodeService, cfg.Auth)
+	auditService, err := audit.NewServiceWithDB(db, cfg.Database.Driver, cfg.Audit, cfg.Auth.DemoDirectoryEnabled)
+	if err != nil {
+		t.Fatalf("new audit service: %v", err)
+	}
 
 	return testEnv{
 		handler:      New(cfgManager, authService, userService, permissionService, nodeService, subscriptionService, auditService),
+		cfgManager:   cfgManager,
 		nodeService:  nodeService,
 		auditService: auditService,
 	}
 }
 
+func hasCookie(cookies []*http.Cookie, name string) bool {
+	for _, cookie := range cookies {
+		if cookie.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func csrfTokenForTest(cookies []*http.Cookie) string {
+	for _, cookie := range cookies {
+		if cookie.Name == csrfCookieName {
+			return cookie.Value
+		}
+	}
+	return "test-csrf-token"
+}
+
 func performRequest(t *testing.T, handler http.Handler, method, target, body string, cookies []*http.Cookie) *httptest.ResponseRecorder {
 	t.Helper()
+	if method == http.MethodPost {
+		values, err := url.ParseQuery(body)
+		if err != nil {
+			t.Fatalf("parse form body: %v", err)
+		}
+		values.Set(csrfFormFieldName, csrfTokenForTest(cookies))
+		body = values.Encode()
+	}
 	req := httptest.NewRequest(method, target, strings.NewReader(body))
 	if method == http.MethodPost {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if !hasCookie(cookies, csrfCookieName) {
+			req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfTokenForTest(cookies)})
+		}
 	}
 	for _, cookie := range cookies {
 		req.AddCookie(cookie)
@@ -400,6 +896,17 @@ func firstCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
 		t.Fatal("expected response cookie")
 	}
 	return cookies[0]
+}
+
+func cookieByName(t *testing.T, rec *httptest.ResponseRecorder, name string) *http.Cookie {
+	t.Helper()
+	for _, cookie := range rec.Result().Cookies() {
+		if cookie.Name == name {
+			return cookie
+		}
+	}
+	t.Fatalf("expected cookie %s", name)
+	return nil
 }
 
 func assertRedirect(t *testing.T, rec *httptest.ResponseRecorder, expected string) {
@@ -426,5 +933,12 @@ func assertBodyContains(t *testing.T, rec *httptest.ResponseRecorder, needle str
 	t.Helper()
 	if !strings.Contains(rec.Body.String(), needle) {
 		t.Fatalf("expected body to contain %q, got %s", needle, rec.Body.String())
+	}
+}
+
+func assertBodyNotContains(t *testing.T, rec *httptest.ResponseRecorder, needle string) {
+	t.Helper()
+	if strings.Contains(rec.Body.String(), needle) {
+		t.Fatalf("expected body not to contain %q, got %s", needle, rec.Body.String())
 	}
 }

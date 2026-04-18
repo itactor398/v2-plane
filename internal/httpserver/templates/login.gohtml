@@ -155,10 +155,12 @@
 </head>
 <body>
   <section class="card">
+    {{ if .EnableOIDC }}
     <div class="tabs">
       <button class="tab {{ if eq .ActiveTab "ldap" }}active{{ end }}" type="button" data-target="ldap-panel">账号密码登录</button>
       <button class="tab {{ if eq .ActiveTab "sso" }}active{{ end }}" type="button" data-target="sso-panel">SSO 登录</button>
     </div>
+    {{ end }}
 
     {{ if .Error }}
     <div class="alert">{{ .Error }}</div>
@@ -166,22 +168,24 @@
 
     <div id="ldap-panel" class="panel {{ if eq .ActiveTab "ldap" }}active{{ end }}">
       <form method="post" action="/login/ldap">
+        <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
         <label class="label">账号</label>
-        <input class="field" type="text" name="username" value="{{ .Username }}" placeholder="输入 OA 账号">
+        <input class="field" type="text" name="username" value="{{ .Username }}" placeholder="输入账号">
         <label class="label">密码</label>
         <input class="field" type="password" name="password" placeholder="请输入密码">
         <div class="row">
           <label><input type="checkbox" name="remember_me" value="true"> 记住登录</label>
-          <span>demo 环境任意密码均可</span>
         </div>
         <button class="btn" type="submit">登录</button>
       </form>
     </div>
 
+    {{ if .EnableOIDC }}
     <div id="sso-panel" class="panel {{ if eq .ActiveTab "sso" }}active{{ end }}">
       <p class="desc">通过企业统一身份系统登录，扫码能力由内部 SSO 提供。</p>
       <a class="btn-secondary" href="/login/sso/enterprise">前往 SSO 登录</a>
     </div>
+    {{ end }}
   </section>
 
   <script>

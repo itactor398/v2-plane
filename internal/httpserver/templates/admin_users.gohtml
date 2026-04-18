@@ -259,6 +259,7 @@
                 <td>
                   <div class="row-actions">
                     <form method="post" action="/admin/users/archive">
+                      <input type="hidden" name="csrf_token" value="{{ $.CSRFToken }}">
                       <input type="hidden" name="user_id" value="{{ .ID }}">
                       <button class="btn btn-archive" type="submit">归档</button>
                     </form>
@@ -304,10 +305,12 @@
                 <td>
                   <div class="row-actions">
                     <form method="post" action="/admin/users/restore">
+                      <input type="hidden" name="csrf_token" value="{{ $.CSRFToken }}">
                       <input type="hidden" name="user_id" value="{{ .ID }}">
                       <button class="btn btn-restore" type="submit">恢复</button>
                     </form>
                     <form method="post" action="/admin/users/delete" onsubmit="return confirm('确认彻底删除该用户？此操作不可恢复。');">
+                      <input type="hidden" name="csrf_token" value="{{ $.CSRFToken }}">
                       <input type="hidden" name="user_id" value="{{ .ID }}">
                       <button class="btn btn-delete" type="submit">硬删</button>
                     </form>
@@ -357,14 +360,17 @@
           </section>
           <section class="detail-actions">
             <form id="detail-archive-form" method="post" action="/admin/users/archive">
+              <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
               <input id="detail-archive-id" type="hidden" name="user_id" value="1001">
               <button class="btn btn-archive" type="submit">归档</button>
             </form>
             <form id="detail-restore-form" method="post" action="/admin/users/restore" style="display:none;">
+              <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
               <input id="detail-restore-id" type="hidden" name="user_id" value="">
               <button class="btn btn-restore" type="submit">恢复</button>
             </form>
             <form id="detail-delete-form" method="post" action="/admin/users/delete" style="display:none;" onsubmit="return confirm('确认彻底删除该用户？此操作不可恢复。');">
+              <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
               <input id="detail-delete-id" type="hidden" name="user_id" value="">
               <button class="btn btn-delete" type="submit">硬删</button>
             </form>

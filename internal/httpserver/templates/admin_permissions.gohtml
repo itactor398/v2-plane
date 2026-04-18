@@ -166,10 +166,9 @@
     }
     .layout {
       display: grid;
-      grid-template-columns: 300px 1fr;
+      grid-template-columns: 1fr;
       gap: 16px;
     }
-    .tree,
     .sheet {
       background: var(--panel);
       border: 1px solid var(--line);
@@ -177,7 +176,6 @@
       box-shadow: var(--shadow);
       overflow: hidden;
     }
-    .tree-head,
     .sheet-head {
       display: flex;
       justify-content: space-between;
@@ -186,18 +184,28 @@
       border-bottom: 1px solid var(--line);
       background: #fff;
     }
-    .tree-head h2,
     .sheet-head h2 {
       margin: 0;
       font-size: 18px;
     }
-    .tree-head span,
     .sheet-head span {
       color: var(--muted);
       font-size: 13px;
     }
-    .tree-body {
-      padding: 12px;
+    .warning-chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 34px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid #fde68a;
+      background: #fef3c7;
+      color: #92400e;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
     }
     .tree-node {
       display: flex;
@@ -223,6 +231,28 @@
       border-radius: 999px;
       background: #9ca3af;
       flex: none;
+    }
+    .summary-card {
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:16px;
+      padding:16px 18px;
+      background:#fff;
+      border:1px solid var(--line);
+      border-radius:18px;
+      box-shadow:var(--shadow);
+      margin-bottom:16px;
+    }
+    .summary-card strong {
+      display:block;
+      font-size:15px;
+      margin-bottom:4px;
+    }
+    .summary-card span {
+      color:var(--muted);
+      font-size:13px;
+      line-height:1.6;
     }
     .toolbar {
       display: flex;
@@ -262,6 +292,15 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+    .sort-note {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .sort-note.dirty {
+      color: #b42318;
+      font-weight: 700;
     }
     .toolbar-right {
       display: flex;
@@ -349,6 +388,43 @@
     tbody tr {
       cursor: pointer;
     }
+    tbody tr.dragging td {
+      background: #f8fafc !important;
+      opacity: 0.75;
+    }
+    .drag-cell {
+      width: 52px;
+      text-align: center;
+    }
+    .drag-handle {
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      width:28px;
+      height:28px;
+      border-radius:8px;
+      border:1px solid var(--line);
+      background:#fff;
+      color:var(--muted);
+      font-size:14px;
+      cursor:grab;
+      user-select:none;
+    }
+    .drag-handle:active {
+      cursor:grabbing;
+    }
+    .order-chip {
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      min-width:28px;
+      height:28px;
+      border-radius:999px;
+      background:#eef2f7;
+      color:#111827;
+      font-size:12px;
+      font-weight:700;
+    }
     .badge {
       display: inline-flex;
       align-items: center;
@@ -369,16 +445,6 @@
       overflow: hidden;
       line-height: 1.5;
       color: var(--muted);
-    }
-    .footer-note {
-      display: flex;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 14px 16px;
-      border-top: 1px solid var(--line);
-      background: #fff;
-      color: var(--muted);
-      font-size: 13px;
     }
     .modal {
       position: fixed;
@@ -448,6 +514,84 @@
       min-height: 96px;
       padding: 12px;
       resize: vertical;
+    }
+    .target-picker {
+      display:grid;
+      gap:10px;
+      padding:12px;
+      border:1px solid var(--line);
+      border-radius:14px;
+      background:#fafafa;
+    }
+    .target-picker-actions {
+      display:flex;
+      gap:8px;
+      flex-wrap:wrap;
+    }
+    .target-chip-list {
+      display:flex;
+      flex-wrap:wrap;
+      gap:8px;
+    }
+    .target-chip {
+      display:inline-flex;
+      align-items:center;
+      gap:8px;
+      min-height:34px;
+      padding:0 12px;
+      border-radius:999px;
+      border:1px solid var(--line);
+      background:#fff;
+      color:var(--ink);
+      font-size:13px;
+      font-weight:600;
+    }
+    .target-chip input {
+      margin:0;
+    }
+    .hidden {
+      display:none !important;
+    }
+    .picker-dialog {
+      width:min(760px,100%);
+    }
+    .picker-tree {
+      max-height:420px;
+      overflow:auto;
+      padding:12px 16px 0;
+      display:grid;
+      gap:6px;
+    }
+    .picker-search {
+      padding:0 16px;
+    }
+    .picker-search input {
+      width:100%;
+      min-height:40px;
+      padding:0 12px;
+      border:1px solid var(--line);
+      border-radius:12px;
+      background:#fff;
+      color:var(--ink);
+      font-size:14px;
+      outline:none;
+    }
+    .picker-tree-node {
+      display:flex;
+      align-items:center;
+      gap:10px;
+      min-height:36px;
+      padding:0 12px;
+      border-radius:10px;
+      background:#fff;
+      border:1px solid transparent;
+    }
+    .picker-tree-node:hover {
+      background:#f8fafc;
+      border-color:#dbe1e8;
+    }
+    .picker-tree-node input {
+      margin:0;
     }
     .dialog-actions {
       display: flex;
@@ -534,36 +678,30 @@
     <div class="flash flash-error">{{ .Error }}</div>
     {{ end }}
 
-    <section class="layout">
-      <aside class="tree">
-        <div class="tree-head">
-          <h2>LDAP 目录树</h2>
-          <span>OU</span>
-        </div>
-        <div class="tree-body">
-          {{ range .Tree }}
-          <div class="tree-node {{ if .Current }}current{{ end }}" data-ou-name="{{ .Name }}" data-dn="{{ .DN }}" style="padding-left: {{ add 12 (mul .Level 18) }}px;">
-            <span class="tree-dot"></span>
-            <span>{{ .Name }}</span>
-          </div>
-          {{ end }}
-        </div>
-      </aside>
+    <div class="summary-card">
+      <div>
+        <strong>规则匹配顺序按从上到下生效</strong>
+        <span>拖动规则行调整优先级，保存后立即生效；未匹配规则默认拒绝。</span>
+      </div>
+      <span class="warning-chip">未匹配规则默认拒绝</span>
+    </div>
 
+    <section class="layout">
       <section class="sheet">
         <div class="sheet-head">
           <h2>规则表</h2>
-          <span>{{ .DefaultPolicy }}</span>
+          <span class="sort-note" id="sort-note">拖动排序后，点击“保存顺序”提交</span>
         </div>
 
         <div class="toolbar">
           <div class="toolbar-left">
             <div class="selected-ou">
-              <strong id="selected-ou-name">{{ .SelectedOUName }}</strong>
+              <strong>当前目录树根</strong>
               <span id="selected-ou-dn">{{ .SelectedOUDN }}</span>
             </div>
           </div>
           <div class="toolbar-right">
+            <button class="btn-secondary" type="button" id="save-order-btn">保存顺序</button>
             <button class="btn-primary" type="button" data-open="create-rule">添加规则</button>
             <button class="btn" type="button" id="view-btn">查看规则</button>
             <button class="btn" type="button" id="edit-btn">编辑规则</button>
@@ -576,6 +714,7 @@
           <table>
             <thead>
               <tr>
+                <th class="drag-cell">顺序</th>
                 <th style="width: 18%;">规则名称</th>
                 <th style="width: 14%;">匹配类型</th>
                 <th>匹配目标</th>
@@ -585,12 +724,16 @@
             </thead>
             <tbody id="rule-table">
               {{ range .Rules }}
-              <tr class="{{ if .Selected }}selected{{ end }}" data-id="{{ .ID }}" data-name="{{ .Name }}" data-match-type="{{ .MatchType }}" data-targets="{{ range $i, $v := .MatchTargets }}{{ if $i }}; {{ end }}{{ $v }}{{ end }}" data-policy="{{ .Policy }}" data-enabled="{{ if .Enabled }}true{{ else }}false{{ end }}">
+              <tr class="{{ if .Selected }}selected{{ end }}" draggable="true" data-id="{{ .ID }}" data-name="{{ .Name }}" data-match-type="{{ .MatchType }}" data-targets="{{ range $i, $v := .MatchTargets }}{{ if $i }}; {{ end }}{{ $v }}{{ end }}" data-display-targets="{{ range $i, $v := .MatchTargetLabels }}{{ if $i }}; {{ end }}{{ $v }}{{ end }}" data-policy="{{ .Policy }}" data-enabled="{{ if .Enabled }}true{{ else }}false{{ end }}">
+                <td class="drag-cell">
+                  <span class="drag-handle">≡</span>
+                  <span class="order-chip"></span>
+                </td>
                 <td>{{ .Name }}</td>
                 <td>
                   <span class="badge badge-match">{{ .MatchType }}</span>
                 </td>
-                <td><div class="ou-list">{{ range $i, $v := .MatchTargets }}{{ if $i }}；{{ end }}{{ $v }}{{ end }}</div></td>
+                <td><div class="ou-list">{{ range $i, $v := .MatchTargetLabels }}{{ if $i }}；{{ end }}{{ $v }}{{ end }}</div></td>
                 <td>
                   {{ if eq .Policy "管理员" }}
                   <span class="badge badge-admin">{{ .Policy }}</span>
@@ -606,11 +749,6 @@
             </tbody>
           </table>
         </div>
-
-        <div class="footer-note">
-          <span>未命中任何规则组的用户默认拒绝登录。</span>
-          <span>拒绝规则优先于允许规则。</span>
-        </div>
       </section>
     </section>
   </main>
@@ -622,6 +760,7 @@
         <button class="text-btn" type="button" data-close>关闭</button>
       </div>
       <form method="post" action="/admin/permissions/create">
+        <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
         <div class="dialog-body">
           <input type="hidden" name="selected_dn" class="selected-dn-input" value="{{ .SelectedOUDN }}">
           <div class="form-grid">
@@ -654,7 +793,14 @@
             </div>
             <div class="field" style="grid-column: 1 / -1;">
               <label>匹配目标</label>
-              <textarea id="create-targets" name="match_value">{{ .SelectedOUDN }}</textarea>
+              <textarea id="create-targets" name="match_value" class="hidden">{{ .SelectedOUDN }}</textarea>
+              <div id="create-ou-picker" class="target-picker">
+                <div class="target-chip-list" id="create-ou-chip-list"></div>
+                <div class="target-picker-actions">
+                  <button class="btn" type="button" id="create-ou-add-btn">添加</button>
+                  <button class="btn-danger" type="button" id="create-ou-remove-btn">删除</button>
+                </div>
+              </div>
             </div>
           </div>
           <div class="dialog-actions">
@@ -673,6 +819,7 @@
         <button class="text-btn" type="button" data-close>关闭</button>
       </div>
       <form method="post" action="/admin/permissions/update">
+        <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
         <div class="dialog-body">
           <input id="edit-id" type="hidden" name="rule_id">
           <input type="hidden" name="selected_dn" class="selected-dn-input" value="{{ .SelectedOUDN }}">
@@ -706,7 +853,14 @@
             </div>
             <div class="field" style="grid-column: 1 / -1;">
               <label>匹配目标</label>
-              <textarea id="edit-targets" name="match_value"></textarea>
+              <textarea id="edit-targets" name="match_value" class="hidden"></textarea>
+              <div id="edit-ou-picker" class="target-picker">
+                <div class="target-chip-list" id="edit-ou-chip-list"></div>
+                <div class="target-picker-actions">
+                  <button class="btn" type="button" id="edit-ou-add-btn">添加</button>
+                  <button class="btn-danger" type="button" id="edit-ou-remove-btn">删除</button>
+                </div>
+              </div>
             </div>
           </div>
           <div class="dialog-actions">
@@ -751,28 +905,136 @@
   </div>
 
   <form id="delete-rule-form" method="post" action="/admin/permissions/delete" style="display:none;">
+    <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
     <input id="delete-id" type="hidden" name="rule_id">
     <input type="hidden" name="selected_dn" class="selected-dn-input" value="{{ .SelectedOUDN }}">
   </form>
 
+  <form id="reorder-rule-form" method="post" action="/admin/permissions/reorder" style="display:none;">
+    <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
+    <input type="hidden" name="rule_ids" id="reorder-rule-ids">
+  </form>
+
+  <div id="ou-picker-modal" class="modal">
+    <div class="dialog picker-dialog">
+      <div class="dialog-head">
+        <h3 id="target-picker-title">选择 OU</h3>
+        <button class="text-btn" type="button" data-close>关闭</button>
+      </div>
+      <div class="dialog-body">
+        <div class="picker-search">
+          <input type="search" id="ou-picker-search" placeholder="按名称或值搜索">
+        </div>
+        <div class="picker-tree" id="ou-picker-tree">
+        </div>
+        <div id="picker-source-ou" class="hidden">
+          {{ range .Tree }}
+          <label class="picker-tree-node" data-label="{{ .Name }}" data-value="{{ .DN }}" data-depth="{{ .Level }}" style="padding-left: {{ add 12 (mul .Level 18) }}px;">
+            <input type="checkbox" value="{{ .DN }}">
+            <span class="tree-dot"></span>
+            <span>{{ .Name }}</span>
+          </label>
+          {{ end }}
+        </div>
+        <div id="picker-source-group" class="hidden">
+          {{ range .GroupOptions }}
+          <label class="picker-tree-node" data-label="{{ .Label }}" data-value="{{ .Value }}">
+            <input type="checkbox" value="{{ .Value }}">
+            <span class="tree-dot"></span>
+            <span>{{ .Label }}</span>
+          </label>
+          {{ end }}
+        </div>
+        <div id="picker-source-user" class="hidden">
+          {{ range .UserOptions }}
+          <label class="picker-tree-node" data-label="{{ .Label }}" data-value="{{ .Value }}">
+            <input type="checkbox" value="{{ .Value }}">
+            <span class="tree-dot"></span>
+            <span>{{ .Label }}</span>
+          </label>
+          {{ end }}
+        </div>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn-secondary" type="button" data-close>取消</button>
+        <button class="btn-primary" type="button" id="ou-picker-confirm">添加所选 OU</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const rows = Array.from(document.querySelectorAll('#rule-table tr'));
-    const treeNodes = Array.from(document.querySelectorAll('.tree-node'));
     const modalButtons = document.querySelectorAll('[data-open]');
     const closeButtons = document.querySelectorAll('[data-close]');
     const viewButton = document.getElementById('view-btn');
     const editButton = document.getElementById('edit-btn');
     const deleteButton = document.getElementById('delete-btn');
+    const saveOrderButton = document.getElementById('save-order-btn');
+    const sortNote = document.getElementById('sort-note');
+    const reorderForm = document.getElementById('reorder-rule-form');
+    const reorderRuleIDs = document.getElementById('reorder-rule-ids');
     const createTargets = document.getElementById('create-targets');
     const createMatchType = document.getElementById('create-match-type');
-    const selectedOUName = document.getElementById('selected-ou-name');
-    const selectedOUDN = document.getElementById('selected-ou-dn');
+    const editTargets = document.getElementById('edit-targets');
+    const editMatchType = document.getElementById('edit-match-type');
     const selectedDNInputs = Array.from(document.querySelectorAll('.selected-dn-input'));
     const deleteForm = document.getElementById('delete-rule-form');
+    const ouPickerModal = document.getElementById('ou-picker-modal');
+    const ouPickerTree = document.getElementById('ou-picker-tree');
+    const targetPickerTitle = document.getElementById('target-picker-title');
+    const ouPickerSearch = document.getElementById('ou-picker-search');
+    const ouPickerConfirm = document.getElementById('ou-picker-confirm');
     let selectedRow = document.querySelector('#rule-table tr.selected') || rows[0];
+    let draggedRow = null;
+    let activeOUEditor = null;
+    let orderDirty = false;
+
+    const ouEditors = {
+      create: {
+        key: 'create',
+        textarea: createTargets,
+        matchType: createMatchType,
+        container: document.getElementById('create-ou-picker'),
+        chipList: document.getElementById('create-ou-chip-list'),
+        addButton: document.getElementById('create-ou-add-btn'),
+        removeButton: document.getElementById('create-ou-remove-btn'),
+      },
+      edit: {
+        key: 'edit',
+        textarea: editTargets,
+        matchType: editMatchType,
+        container: document.getElementById('edit-ou-picker'),
+        chipList: document.getElementById('edit-ou-chip-list'),
+        addButton: document.getElementById('edit-ou-add-btn'),
+        removeButton: document.getElementById('edit-ou-remove-btn'),
+      },
+    };
+    const targetLabelMap = {
+      ou: buildTargetLabelMap('picker-source-ou'),
+      group: buildTargetLabelMap('picker-source-group'),
+      user: buildTargetLabelMap('picker-source-user'),
+    };
+
+    function ruleRowList() {
+      return Array.from(document.querySelectorAll('#rule-table tr'));
+    }
+
+    function updateRuleOrderChips() {
+      ruleRowList().forEach((row, index) => {
+        const chip = row.querySelector('.order-chip');
+        if (chip) chip.textContent = index + 1;
+      });
+    }
+
+    function setOrderDirty(value) {
+      orderDirty = value;
+      saveOrderButton.disabled = !value;
+      sortNote.classList.toggle('dirty', value);
+      sortNote.textContent = value ? '顺序已变更，点击“保存顺序”后生效' : '拖动排序后，点击“保存顺序”提交';
+    }
 
     function selectRow(row) {
-      rows.forEach((node) => node.classList.remove('selected'));
+      ruleRowList().forEach((node) => node.classList.remove('selected'));
       row.classList.add('selected');
       selectedRow = row;
     }
@@ -784,30 +1046,40 @@
         name: selectedRow.dataset.name,
         matchType: selectedRow.dataset.matchType,
         targets: selectedRow.dataset.targets,
+        displayTargets: selectedRow.dataset.displayTargets,
         policy: selectedRow.dataset.policy,
         enabled: selectedRow.dataset.enabled,
       };
     }
 
-    rows.forEach((row) => {
+    ruleRowList().forEach((row) => {
       row.addEventListener('click', () => selectRow(row));
       row.addEventListener('dblclick', () => openView());
-    });
-
-    treeNodes.forEach((node) => {
-      node.addEventListener('click', () => {
-        treeNodes.forEach((item) => item.classList.remove('current'));
-        node.classList.add('current');
-        const ouName = node.dataset.ouName;
-        const dn = node.dataset.dn;
-        selectedOUName.textContent = ouName;
-        selectedOUDN.textContent = dn;
-        selectedDNInputs.forEach((input) => {
-          input.value = dn;
-        });
-        if (createMatchType.value === 'OU') {
-          createTargets.value = dn;
+      row.addEventListener('dragstart', () => {
+        draggedRow = row;
+        row.classList.add('dragging');
+      });
+      row.addEventListener('dragend', () => {
+        row.classList.remove('dragging');
+        draggedRow = null;
+        updateRuleOrderChips();
+      });
+      row.addEventListener('dragover', (event) => {
+        event.preventDefault();
+      });
+      row.addEventListener('drop', (event) => {
+        event.preventDefault();
+        if (!draggedRow || draggedRow === row) return;
+        const tableBody = document.getElementById('rule-table');
+        const rect = row.getBoundingClientRect();
+        const after = event.clientY > rect.top + rect.height / 2;
+        if (after) {
+          tableBody.insertBefore(draggedRow, row.nextSibling);
+        } else {
+          tableBody.insertBefore(draggedRow, row);
         }
+        updateRuleOrderChips();
+        setOrderDirty(true);
       });
     });
 
@@ -822,7 +1094,7 @@
       document.getElementById('view-name').value = data.name;
       document.getElementById('view-match-type').value = data.matchType;
       document.getElementById('view-policy').value = data.policy;
-      document.getElementById('view-targets').value = data.targets;
+      document.getElementById('view-targets').value = data.displayTargets;
       openModal('view-rule');
     }
 
@@ -835,11 +1107,20 @@
       document.getElementById('edit-policy').value = data.policy;
       document.getElementById('edit-enabled').value = data.enabled;
       document.getElementById('edit-targets').value = data.targets;
+      syncOUTargetChips(ouEditors.edit);
+      syncOUTargetMode(ouEditors.edit);
       openModal('edit-rule');
     }
 
     modalButtons.forEach((button) => {
-      button.addEventListener('click', () => openModal(button.dataset.open));
+      button.addEventListener('click', () => {
+        if (button.dataset.open === 'create-rule') {
+          createTargets.value = '';
+          syncOUTargetChips(ouEditors.create);
+          syncOUTargetMode(ouEditors.create);
+        }
+        openModal(button.dataset.open);
+      });
     });
     closeButtons.forEach((button) => {
       button.addEventListener('click', () => {
@@ -854,11 +1135,8 @@
 
     viewButton.addEventListener('click', openView);
     editButton.addEventListener('click', openEdit);
-    createMatchType.addEventListener('change', () => {
-      if (createMatchType.value === 'OU' && !createTargets.value.trim()) {
-        createTargets.value = selectedOUDN.textContent;
-      }
-    });
+    createMatchType.addEventListener('change', () => syncOUTargetMode(ouEditors.create));
+    editMatchType.addEventListener('change', () => syncOUTargetMode(ouEditors.edit));
     deleteButton.addEventListener('click', () => {
       const data = selectedData();
       if (!data) return;
@@ -867,9 +1145,140 @@
       deleteForm.submit();
     });
 
+    saveOrderButton.addEventListener('click', () => {
+      reorderRuleIDs.value = ruleRowList().map((row) => row.dataset.id).join(',');
+      reorderForm.submit();
+    });
+
+    function normalizeOUTargets(value) {
+      return value.split(/[;\n\r]+/).map((item) => item.trim()).filter(Boolean);
+    }
+
+    function buildTargetLabelMap(id) {
+      const map = new Map();
+      const root = document.getElementById(id);
+      if (!root) return map;
+      root.querySelectorAll('.picker-tree-node').forEach((node) => {
+        const value = (node.dataset.value || '').trim();
+        const label = (node.dataset.label || '').trim();
+        if (value) {
+          map.set(value, label || value);
+        }
+      });
+      return map;
+    }
+
+    function currentPickerType(editor) {
+      switch (editor.matchType.value) {
+        case '用户组':
+          return 'group';
+        case '用户':
+          return 'user';
+        default:
+          return 'ou';
+      }
+    }
+
+    function pickerTypeTitle(type) {
+      switch (type) {
+        case 'group':
+          return '选择用户组';
+        case 'user':
+          return '选择用户';
+        default:
+          return '选择 OU';
+      }
+    }
+
+    function pickerSource(type) {
+      return document.getElementById(`picker-source-${type}`);
+    }
+
+    function syncOUTargetChips(editor) {
+      const targets = normalizeOUTargets(editor.textarea.value);
+      const type = currentPickerType(editor);
+      editor.chipList.innerHTML = '';
+      targets.forEach((target) => {
+        const label = targetLabelMap[type].get(target) || target;
+        const chip = document.createElement('label');
+        chip.className = 'target-chip';
+        chip.innerHTML = `<input type="checkbox" value="${target.replace(/"/g, '&quot;')}"><span>${label}</span>`;
+        editor.chipList.appendChild(chip);
+      });
+    }
+
+    function syncOUTargetMode(editor) {
+      editor.container.classList.remove('hidden');
+      editor.textarea.classList.add('hidden');
+      syncOUTargetChips(editor);
+    }
+
+    function openOUPicker(editor) {
+      activeOUEditor = editor;
+      const type = currentPickerType(editor);
+      targetPickerTitle.textContent = pickerTypeTitle(type);
+      ouPickerTree.innerHTML = pickerSource(type).innerHTML;
+      const selectedTargets = new Set(normalizeOUTargets(editor.textarea.value));
+      ouPickerTree.querySelectorAll('input[type="checkbox"]').forEach((input) => {
+        input.checked = selectedTargets.has(input.value);
+      });
+      if (ouPickerSearch) {
+        ouPickerSearch.value = '';
+        filterOUTree('');
+      }
+      ouPickerModal.classList.add('open');
+    }
+
+    function closeOUPicker() {
+      ouPickerModal.classList.remove('open');
+      activeOUEditor = null;
+    }
+
+    Object.values(ouEditors).forEach((editor) => {
+      editor.addButton.addEventListener('click', () => openOUPicker(editor));
+      editor.removeButton.addEventListener('click', () => {
+        const selected = Array.from(editor.chipList.querySelectorAll('input:checked')).map((input) => input.value);
+        if (selected.length === 0) return;
+        const remaining = normalizeOUTargets(editor.textarea.value).filter((item) => !selected.includes(item));
+        editor.textarea.value = remaining.join('\n');
+        syncOUTargetChips(editor);
+      });
+      syncOUTargetMode(editor);
+    });
+
+    ouPickerConfirm.addEventListener('click', () => {
+      if (!activeOUEditor) return;
+      const values = Array.from(ouPickerTree.querySelectorAll('input:checked')).map((input) => input.value);
+      activeOUEditor.textarea.value = values.join('\n');
+      syncOUTargetChips(activeOUEditor);
+      closeOUPicker();
+    });
+
+    ouPickerModal.addEventListener('click', (event) => {
+      if (event.target === ouPickerModal) {
+        closeOUPicker();
+      }
+    });
+
+    function filterOUTree(query) {
+      const normalized = query.trim().toLowerCase();
+      ouPickerTree.querySelectorAll('.picker-tree-node').forEach((node) => {
+        const text = node.textContent.toLowerCase();
+        const dn = node.querySelector('input')?.value.toLowerCase() || '';
+        const match = normalized === '' || text.includes(normalized) || dn.includes(normalized);
+        node.classList.toggle('hidden', !match);
+      });
+    }
+
+    if (ouPickerSearch) {
+      ouPickerSearch.addEventListener('input', () => filterOUTree(ouPickerSearch.value));
+    }
+
     if (selectedRow) {
       selectRow(selectedRow);
     }
+    updateRuleOrderChips();
+    setOrderDirty(false);
   </script>
 </body>
 </html>

@@ -1,11 +1,19 @@
 package permissions
 
 import (
+	"crypto/tls"
 	"fmt"
+	"net"
+	"net/url"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/go-ldap/ldap/v3"
+
+	"v2-plane/internal/config"
 	"v2-plane/internal/storage"
 )
 
@@ -24,6 +32,11 @@ type DirectoryNode struct {
 	Depth    int
 	DN       string
 	Selected bool
+}
+
+type TargetOption struct {
+	Label string
+	Value string
 }
 
 type Rule struct {
@@ -50,22 +63,33 @@ type Decision struct {
 }
 
 type Service struct {
-	mu     sync.RWMutex
-	nextID int64
-	nodes  []DirectoryNode
-	rules  []Rule
-	store  storage.Store
+	mu            sync.RWMutex
+	nextID        int64
+	nodes         []DirectoryNode
+	rules         []Rule
+	store         storage.Store
+	cfg           config.AuthConfig
+	ldapNodes     []DirectoryNode
+	ldapGroups    []TargetOption
+	ldapUsers     []TargetOption
+	lastTreeFetch time.Time
 }
 
 type persisted struct {
 	Rules []Rule `json:"rules"`
 }
 
-func NewService(store storage.Store) *Service {
-	s := &Service{
-		nextID: 6,
-		store:  store,
-		nodes: []DirectoryNode{
+func NewService(store storage.Store, authCfg ...config.AuthConfig) *Service {
+	cfg := config.AuthConfig{}
+	useDemoDefaults := true
+	if len(authCfg) > 0 {
+		cfg = authCfg[0]
+		useDemoDefaults = cfg.DemoDirectoryEnabled
+	}
+	nodes := []DirectoryNode{}
+	rules := []Rule{}
+	if useDemoDefaults {
+		nodes = []DirectoryNode{
 			{Name: "Company", Depth: 0, DN: "DC=company,DC=com"},
 			{Name: "Employees", Depth: 1, DN: "OU=Employees,DC=company,DC=com"},
 			{Name: "IT", Depth: 2, DN: "OU=IT,OU=Employees,DC=company,DC=com", Selected: true},
@@ -73,21 +97,38 @@ func NewService(store storage.Store) *Service {
 			{Name: "产品研发", Depth: 2, DN: "OU=产品研发,OU=Employees,DC=company,DC=com"},
 			{Name: "Sales", Depth: 2, DN: "OU=Sales,OU=Employees,DC=company,DC=com"},
 			{Name: "Contractors", Depth: 1, DN: "OU=Contractors,DC=company,DC=com"},
-		},
-		rules: []Rule{
+		}
+		rules = []Rule{
 			{ID: 1, Name: "IT 管理员", MatchType: "OU", Targets: []string{"OU=IT,OU=Employees,DC=company,DC=com"}, Policy: "管理员", Enabled: true},
 			{ID: 2, Name: "产研登录组", MatchType: "OU", Targets: []string{"OU=产品研发,OU=Employees,DC=company,DC=com"}, Policy: "允许登录", Enabled: true},
 			{ID: 3, Name: "平台运维组", MatchType: "用户组", Targets: []string{"CN=VPN-Platform-Admins,OU=Groups,DC=company,DC=com"}, Policy: "管理员", Enabled: true},
 			{ID: 4, Name: "外包限制组", MatchType: "用户组", Targets: []string{"CN=Contractors,OU=Groups,DC=company,DC=com"}, Policy: "拒绝登录", Enabled: true},
 			{ID: 5, Name: "临时例外用户", MatchType: "用户", Targets: []string{"alice@company.com"}, Policy: "允许登录", Enabled: true},
-		},
+		}
+	}
+	s := &Service{
+		nextID: 6,
+		store:  store,
+		cfg:    cfg,
+		nodes:  nodes,
+		rules:  rules,
 	}
 	_ = s.load()
 	return s
 }
 
+func (s *Service) UpdateConfig(cfg config.AuthConfig) {
+	s.mu.Lock()
+	s.cfg = cfg
+	s.ldapNodes = nil
+	s.ldapGroups = nil
+	s.ldapUsers = nil
+	s.lastTreeFetch = time.Time{}
+	s.mu.Unlock()
+}
+
 func (s *Service) DefaultPolicy() string {
-	return "未命中任何规则组时拒绝登录"
+	return "登录失败：请联系管理员"
 }
 
 func (s *Service) Evaluate(identity Identity) Decision {
@@ -104,43 +145,30 @@ func (s *Service) Evaluate(identity Identity) Decision {
 		}
 	}
 
-	var denyMatches []Rule
-	var adminMatches []Rule
-	var allowMatches []Rule
 	for _, rule := range rules {
 		if !rule.Enabled || !matchesRule(rule, identity) {
 			continue
 		}
 		switch normalizePolicy(rule.Policy) {
 		case PolicyDeny:
-			denyMatches = append(denyMatches, rule)
+			return Decision{
+				Allowed:      false,
+				Reason:       "命中拒绝规则：" + strings.TrimSpace(rule.Name),
+				MatchedRules: []Rule{rule},
+			}
 		case PolicyAdmin:
-			adminMatches = append(adminMatches, rule)
+			return Decision{
+				Allowed:      true,
+				IsAdmin:      true,
+				Reason:       "命中管理员规则：" + strings.TrimSpace(rule.Name),
+				MatchedRules: []Rule{rule},
+			}
 		case PolicyAllow:
-			allowMatches = append(allowMatches, rule)
-		}
-	}
-
-	if len(denyMatches) > 0 {
-		return Decision{
-			Allowed:      false,
-			Reason:       "命中拒绝规则：" + joinRuleNames(denyMatches),
-			MatchedRules: denyMatches,
-		}
-	}
-	if len(adminMatches) > 0 {
-		return Decision{
-			Allowed:      true,
-			IsAdmin:      true,
-			Reason:       "命中管理员规则：" + joinRuleNames(adminMatches),
-			MatchedRules: adminMatches,
-		}
-	}
-	if len(allowMatches) > 0 {
-		return Decision{
-			Allowed:      true,
-			Reason:       "命中允许规则：" + joinRuleNames(allowMatches),
-			MatchedRules: allowMatches,
+			return Decision{
+				Allowed:      true,
+				Reason:       "命中允许规则：" + strings.TrimSpace(rule.Name),
+				MatchedRules: []Rule{rule},
+			}
 		}
 	}
 	return Decision{
@@ -150,10 +178,7 @@ func (s *Service) Evaluate(identity Identity) Decision {
 }
 
 func (s *Service) Tree(selectedDN string) []DirectoryNode {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	out := make([]DirectoryNode, len(s.nodes))
-	copy(out, s.nodes)
+	out := s.currentTree()
 	if selectedDN == "" {
 		return out
 	}
@@ -164,15 +189,14 @@ func (s *Service) Tree(selectedDN string) []DirectoryNode {
 }
 
 func (s *Service) SelectedDN() string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, node := range s.nodes {
+	for _, node := range s.currentTree() {
 		if node.Selected {
 			return node.DN
 		}
 	}
-	if len(s.nodes) > 0 {
-		return s.nodes[0].DN
+	tree := s.currentTree()
+	if len(tree) > 0 {
+		return tree[0].DN
 	}
 	return ""
 }
@@ -183,6 +207,16 @@ func (s *Service) Rules() []Rule {
 	out := make([]Rule, len(s.rules))
 	copy(out, s.rules)
 	return out
+}
+
+func (s *Service) GroupOptions() []TargetOption {
+	_, groups, _ := s.selectionOptions()
+	return append([]TargetOption(nil), groups...)
+}
+
+func (s *Service) UserOptions() []TargetOption {
+	_, _, users := s.selectionOptions()
+	return append([]TargetOption(nil), users...)
 }
 
 func (s *Service) RuleByID(id int64) *Rule {
@@ -251,6 +285,36 @@ func (s *Service) Delete(id int64) error {
 		}
 	}
 	return fmt.Errorf("规则不存在")
+}
+
+func (s *Service) Reorder(ids []int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(ids) == 0 {
+		return fmt.Errorf("规则顺序不能为空")
+	}
+	currentByID := make(map[int64]Rule, len(s.rules))
+	for _, rule := range s.rules {
+		currentByID[rule.ID] = rule
+	}
+	if len(currentByID) != len(ids) {
+		return fmt.Errorf("规则数量不匹配")
+	}
+	seen := make(map[int64]struct{}, len(ids))
+	ordered := make([]Rule, 0, len(ids))
+	for _, id := range ids {
+		rule, ok := currentByID[id]
+		if !ok {
+			return fmt.Errorf("规则不存在")
+		}
+		if _, ok := seen[id]; ok {
+			return fmt.Errorf("规则顺序包含重复项")
+		}
+		seen[id] = struct{}{}
+		ordered = append(ordered, rule)
+	}
+	s.rules = ordered
+	return s.saveLocked()
 }
 
 func splitTargets(raw string) []string {
@@ -357,14 +421,6 @@ func matchesGroup(groups []string, targetDN string) bool {
 	return false
 }
 
-func joinRuleNames(rules []Rule) string {
-	names := make([]string, 0, len(rules))
-	for _, rule := range rules {
-		names = append(names, strings.TrimSpace(rule.Name))
-	}
-	return strings.Join(names, "、")
-}
-
 func normalizeMatchType(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "ou":
@@ -393,4 +449,507 @@ func normalizePolicy(value string) string {
 
 func canonicalDN(value string) string {
 	return strings.ToUpper(strings.TrimSpace(value))
+}
+
+func (s *Service) currentTree() []DirectoryNode {
+	nodes := s.baseNodes()
+	out := make([]DirectoryNode, len(nodes))
+	copy(out, nodes)
+	return out
+}
+
+func (s *Service) baseNodes() []DirectoryNode {
+	s.mu.RLock()
+	cfg := s.cfg
+	cached := append([]DirectoryNode(nil), s.ldapNodes...)
+	cachedGroups := append([]TargetOption(nil), s.ldapGroups...)
+	cachedUsers := append([]TargetOption(nil), s.ldapUsers...)
+	lastFetch := s.lastTreeFetch
+	staticNodes := append([]DirectoryNode(nil), s.nodes...)
+	s.mu.RUnlock()
+
+	if !shouldUseLDAPTree(cfg) {
+		return staticNodes
+	}
+	if len(cached) > 0 && time.Since(lastFetch) < time.Minute {
+		return cached
+	}
+
+	fetchedTree, fetchedGroups, fetchedUsers, err := fetchLDAPDirectoryData(cfg.LDAP)
+	if err != nil || len(fetchedTree) == 0 {
+		return staticNodes
+	}
+
+	s.mu.Lock()
+	s.ldapNodes = fetchedTree
+	s.ldapGroups = fetchedGroups
+	s.ldapUsers = fetchedUsers
+	s.lastTreeFetch = time.Now()
+	s.mu.Unlock()
+	_ = cachedGroups
+	_ = cachedUsers
+	return fetchedTree
+}
+
+func (s *Service) selectionOptions() ([]DirectoryNode, []TargetOption, []TargetOption) {
+	s.mu.RLock()
+	cfg := s.cfg
+	cachedTree := append([]DirectoryNode(nil), s.ldapNodes...)
+	cachedGroups := append([]TargetOption(nil), s.ldapGroups...)
+	cachedUsers := append([]TargetOption(nil), s.ldapUsers...)
+	lastFetch := s.lastTreeFetch
+	staticNodes := append([]DirectoryNode(nil), s.nodes...)
+	staticGroups := staticGroupOptions(s.rules)
+	staticUsers := staticUserOptions(s.rules)
+	s.mu.RUnlock()
+
+	if !shouldUseLDAPTree(cfg) {
+		return staticNodes, staticGroups, staticUsers
+	}
+	if len(cachedTree) > 0 && time.Since(lastFetch) < time.Minute {
+		return cachedTree, cachedGroups, cachedUsers
+	}
+	fetchedTree, fetchedGroups, fetchedUsers, err := fetchLDAPDirectoryData(cfg.LDAP)
+	if err != nil || len(fetchedTree) == 0 {
+		return staticNodes, staticGroups, staticUsers
+	}
+	s.mu.Lock()
+	s.ldapNodes = fetchedTree
+	s.ldapGroups = fetchedGroups
+	s.ldapUsers = fetchedUsers
+	s.lastTreeFetch = time.Now()
+	s.mu.Unlock()
+	return fetchedTree, fetchedGroups, fetchedUsers
+}
+
+func shouldUseLDAPTree(cfg config.AuthConfig) bool {
+	return !cfg.DemoDirectoryEnabled && cfg.LDAPEnabled && cfg.LDAPConfigured()
+}
+
+func fetchLDAPDirectoryData(cfg config.LDAPConfig) ([]DirectoryNode, []TargetOption, []TargetOption, error) {
+	conn, err := dialPermissionsLDAP(cfg)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	defer conn.Close()
+
+	if err := conn.Bind(cfg.BindDN, cfg.BindPassword); err != nil {
+		return nil, nil, nil, err
+	}
+
+	baseDN := strings.TrimSpace(cfg.BaseDN)
+	searchBase := treeAnchorDN(baseDN)
+	request := ldap.NewSearchRequest(
+		searchBase,
+		ldap.ScopeWholeSubtree,
+		ldap.NeverDerefAliases,
+		0,
+		5,
+		false,
+		"(objectClass=organizationalUnit)",
+		[]string{},
+		nil,
+	)
+	result, err := conn.Search(request)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
+	dns := make([]string, 0, len(result.Entries)+1)
+	dns = append(dns, searchBase)
+	for _, entry := range result.Entries {
+		dn := strings.TrimSpace(entry.DN)
+		if dn == "" {
+			continue
+		}
+		dns = append(dns, dn)
+	}
+	groups, err := fetchLDAPGroupOptions(conn, searchBase)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	users, err := fetchLDAPUserOptions(conn, searchBase, cfg)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return buildDirectoryTree(baseDN, dns), groups, users, nil
+}
+
+func dialPermissionsLDAP(cfg config.LDAPConfig) (*ldap.Conn, error) {
+	rawURL, tlsConfig, err := ldapConnectionConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	opts := []ldap.DialOpt{ldap.DialWithDialer(dialer)}
+	if strings.HasPrefix(rawURL, "ldaps://") {
+		opts = append(opts, ldap.DialWithTLSConfig(tlsConfig))
+	}
+	conn, err := ldap.DialURL(rawURL, opts...)
+	if err != nil {
+		return nil, err
+	}
+	if strings.HasPrefix(rawURL, "ldap://") && cfg.StartTLS {
+		if err := conn.StartTLS(tlsConfig); err != nil {
+			_ = conn.Close()
+			return nil, err
+		}
+	}
+	conn.SetTimeout(5 * time.Second)
+	return conn, nil
+}
+
+func ldapConnectionConfig(cfg config.LDAPConfig) (string, *tls.Config, error) {
+	host := strings.TrimSpace(cfg.Host)
+	if host == "" {
+		return "", nil, fmt.Errorf("LDAP 地址不能为空")
+	}
+	if !strings.Contains(host, "://") {
+		if _, port, err := net.SplitHostPort(host); err == nil && port == "636" {
+			host = "ldaps://" + host
+		} else {
+			host = "ldap://" + host
+		}
+	}
+	parsed, err := url.Parse(host)
+	if err != nil {
+		return "", nil, err
+	}
+	serverName := parsed.Hostname()
+	if serverName == "" {
+		return "", nil, fmt.Errorf("LDAP 地址不能为空")
+	}
+	tlsConfig := &tls.Config{
+		MinVersion:         tls.VersionTLS12,
+		ServerName:         serverName,
+		InsecureSkipVerify: cfg.InsecureSkipVerify,
+	}
+	return parsed.String(), tlsConfig, nil
+}
+
+func buildDirectoryTree(baseDN string, dns []string) []DirectoryNode {
+	anchorDN := treeAnchorDN(baseDN)
+	type nodeMeta struct {
+		DN       string
+		Name     string
+		ParentDN string
+	}
+
+	seen := map[string]nodeMeta{}
+	if strings.TrimSpace(anchorDN) != "" {
+		seen[canonicalDN(anchorDN)] = nodeMeta{
+			DN:   anchorDN,
+			Name: directoryNodeName(splitDNParts(anchorDN)),
+		}
+	}
+	for _, raw := range dns {
+		parts := splitDNParts(raw)
+		for i := len(parts) - 2; i >= 0; i-- {
+			segmentParts := parts[i:]
+			if !includeDirectorySegment(segmentParts) {
+				continue
+			}
+			dn := strings.Join(segmentParts, ",")
+			if !isWithinTreeAnchor(dn, anchorDN) {
+				continue
+			}
+			if !startsWithOU(segmentParts) && canonicalDN(dn) != canonicalDN(anchorDN) {
+				continue
+			}
+			key := canonicalDN(dn)
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			parentDN := parentDirectoryDNWithinAnchor(parts, i, anchorDN)
+			seen[key] = nodeMeta{
+				DN:       dn,
+				Name:     directoryNodeName(segmentParts),
+				ParentDN: parentDN,
+			}
+		}
+	}
+
+	children := map[string][]nodeMeta{}
+	roots := make([]nodeMeta, 0)
+	for _, meta := range seen {
+		if meta.ParentDN == "" {
+			roots = append(roots, meta)
+			continue
+		}
+		children[meta.ParentDN] = append(children[meta.ParentDN], meta)
+	}
+
+	sort.Slice(roots, func(i, j int) bool { return strings.ToLower(roots[i].Name) < strings.ToLower(roots[j].Name) })
+	for parent := range children {
+		sort.Slice(children[parent], func(i, j int) bool {
+			return strings.ToLower(children[parent][i].Name) < strings.ToLower(children[parent][j].Name)
+		})
+	}
+
+	out := make([]DirectoryNode, 0, len(seen))
+	var walk func(items []nodeMeta, depth int)
+	walk = func(items []nodeMeta, depth int) {
+		for _, item := range items {
+			out = append(out, DirectoryNode{Name: item.Name, Depth: depth, DN: item.DN})
+			walk(children[item.DN], depth+1)
+		}
+	}
+	walk(roots, 0)
+	return out
+}
+
+func splitDNParts(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+func includeDirectorySegment(parts []string) bool {
+	if len(parts) == 0 {
+		return false
+	}
+	head := strings.ToUpper(strings.TrimSpace(parts[0]))
+	if strings.HasPrefix(head, "OU=") {
+		return true
+	}
+	if strings.HasPrefix(head, "DC=") {
+		return len(parts) >= 2 && allDCSegments(parts)
+	}
+	return false
+}
+
+func startsWithOU(parts []string) bool {
+	if len(parts) == 0 {
+		return false
+	}
+	return strings.HasPrefix(strings.ToUpper(strings.TrimSpace(parts[0])), "OU=")
+}
+
+func allDCSegments(parts []string) bool {
+	for _, part := range parts {
+		if !strings.HasPrefix(strings.ToUpper(strings.TrimSpace(part)), "DC=") {
+			return false
+		}
+	}
+	return true
+}
+
+func parentDirectoryDNWithinAnchor(parts []string, index int, anchorDN string) string {
+	for i := index + 1; i < len(parts); i++ {
+		segmentParts := parts[i:]
+		if includeDirectorySegment(segmentParts) {
+			dn := strings.Join(segmentParts, ",")
+			if isWithinTreeAnchor(dn, anchorDN) {
+				return dn
+			}
+		}
+	}
+	return ""
+}
+
+func directoryNodeName(parts []string) string {
+	if len(parts) == 0 {
+		return ""
+	}
+	head := strings.TrimSpace(parts[0])
+	upper := strings.ToUpper(head)
+	if strings.HasPrefix(upper, "OU=") {
+		return strings.TrimSpace(head[3:])
+	}
+	if allDCSegments(parts) {
+		values := make([]string, 0, len(parts))
+		for _, part := range parts {
+			values = append(values, strings.TrimSpace(part[3:]))
+		}
+		return strings.Join(values, ".")
+	}
+	if idx := strings.Index(head, "="); idx > 0 {
+		return strings.TrimSpace(head[idx+1:])
+	}
+	return head
+}
+
+func treeAnchorDN(baseDN string) string {
+	parts := splitDNParts(baseDN)
+	if len(parts) == 0 {
+		return ""
+	}
+	for i := len(parts) - 1; i >= 0; i-- {
+		if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(parts[i])), "OU=") {
+			return strings.Join(parts[i:], ",")
+		}
+	}
+	return strings.Join(parts, ",")
+}
+
+func isWithinTreeAnchor(dn, anchorDN string) bool {
+	dn = canonicalDN(dn)
+	anchorDN = canonicalDN(anchorDN)
+	if dn == "" || anchorDN == "" {
+		return false
+	}
+	return dn == anchorDN || strings.HasSuffix(dn, ","+anchorDN)
+}
+
+func fetchLDAPGroupOptions(conn *ldap.Conn, searchBase string) ([]TargetOption, error) {
+	request := ldap.NewSearchRequest(
+		searchBase,
+		ldap.ScopeWholeSubtree,
+		ldap.NeverDerefAliases,
+		0,
+		5,
+		false,
+		"(objectClass=group)",
+		[]string{"cn"},
+		nil,
+	)
+	result, err := conn.Search(request)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TargetOption, 0, len(result.Entries))
+	seen := map[string]struct{}{}
+	for _, entry := range result.Entries {
+		value := strings.TrimSpace(entry.DN)
+		if value == "" {
+			continue
+		}
+		key := canonicalDN(value)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		label := strings.TrimSpace(entry.GetAttributeValue("cn"))
+		if label == "" {
+			label = value
+		}
+		out = append(out, TargetOption{Label: label, Value: value})
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Label) < strings.ToLower(out[j].Label) })
+	return out, nil
+}
+
+func fetchLDAPUserOptions(conn *ldap.Conn, searchBase string, cfg config.LDAPConfig) ([]TargetOption, error) {
+	emailField := strings.TrimSpace(cfg.EmailField)
+	if emailField == "" {
+		emailField = "mail"
+	}
+	userNameField := strings.TrimSpace(cfg.UserNameField)
+	if userNameField == "" {
+		userNameField = "displayName"
+	}
+	loginField := strings.TrimSpace(cfg.LoginField)
+	if loginField == "" {
+		loginField = "sAMAccountName"
+	}
+	request := ldap.NewSearchRequest(
+		searchBase,
+		ldap.ScopeWholeSubtree,
+		ldap.NeverDerefAliases,
+		0,
+		5,
+		false,
+		"(&(objectClass=user)(!(objectClass=computer)))",
+		[]string{emailField, userNameField, loginField, "cn"},
+		nil,
+	)
+	result, err := conn.Search(request)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TargetOption, 0, len(result.Entries))
+	seen := map[string]struct{}{}
+	for _, entry := range result.Entries {
+		email := strings.TrimSpace(entry.GetAttributeValue(emailField))
+		if email == "" {
+			fallback := strings.TrimSpace(entry.GetAttributeValue(loginField))
+			if strings.Contains(fallback, "@") {
+				email = fallback
+			}
+		}
+		if email == "" {
+			continue
+		}
+		email = strings.ToLower(email)
+		if _, ok := seen[email]; ok {
+			continue
+		}
+		seen[email] = struct{}{}
+		label := strings.TrimSpace(entry.GetAttributeValue(userNameField))
+		if label == "" {
+			label = strings.TrimSpace(entry.GetAttributeValue("cn"))
+		}
+		if label == "" {
+			label = email
+		} else {
+			label = label + " · " + email
+		}
+		out = append(out, TargetOption{Label: label, Value: email})
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Label) < strings.ToLower(out[j].Label) })
+	return out, nil
+}
+
+func staticGroupOptions(rules []Rule) []TargetOption {
+	out := make([]TargetOption, 0)
+	seen := map[string]struct{}{}
+	for _, rule := range rules {
+		if normalizeMatchType(rule.MatchType) != MatchTypeGroup {
+			continue
+		}
+		for _, target := range rule.Targets {
+			value := strings.TrimSpace(target)
+			if value == "" {
+				continue
+			}
+			key := canonicalDN(value)
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			out = append(out, TargetOption{Label: value, Value: value})
+		}
+	}
+	return out
+}
+
+func staticUserOptions(rules []Rule) []TargetOption {
+	out := []TargetOption{
+		{Label: "admin@company.com", Value: "admin@company.com"},
+		{Label: "alice@company.com", Value: "alice@company.com"},
+		{Label: "contractor@company.com", Value: "contractor@company.com"},
+	}
+	seen := map[string]struct{}{
+		"admin@company.com":      {},
+		"alice@company.com":      {},
+		"contractor@company.com": {},
+	}
+	for _, rule := range rules {
+		if normalizeMatchType(rule.MatchType) != MatchTypeUser {
+			continue
+		}
+		for _, target := range rule.Targets {
+			value := strings.ToLower(strings.TrimSpace(target))
+			if value == "" {
+				continue
+			}
+			if _, ok := seen[value]; ok {
+				continue
+			}
+			seen[value] = struct{}{}
+			out = append(out, TargetOption{Label: value, Value: value})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Label) < strings.ToLower(out[j].Label) })
+	return out
 }

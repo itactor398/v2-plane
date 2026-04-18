@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,10 +32,20 @@ type App struct {
 	startupErr error
 }
 
+var bootstrapStateKeys = []string{
+	"users",
+	"permissions",
+	"nodes",
+	"subscriptions",
+}
+
 func New() *App {
 	cfgPath := configPath()
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
+		return &App{startupErr: err}
+	}
+	if err := validateStartupConfig(cfg); err != nil {
 		return &App{startupErr: err}
 	}
 	cfgManager := config.NewManager(cfgPath, cfg)
@@ -49,11 +60,17 @@ func New() *App {
 	}
 
 	userService := users.NewService(stateStore)
-	permissionService := permissions.NewService(stateStore)
-	nodeService := nodes.NewService(stateStore)
-	authService := auth.NewService(userService, permissionService)
-	subscriptionService := subscriptions.NewService(stateStore, userService, nodeService)
-	auditService := audit.NewService(stateStore)
+	permissionService := permissions.NewService(stateStore, cfg.Auth)
+	nodeService := nodes.NewService(stateStore, cfg.Auth)
+	authService, err := auth.NewService(cfg.Auth, stateStore, userService, permissionService)
+	if err != nil {
+		return &App{startupErr: err}
+	}
+	subscriptionService := subscriptions.NewService(stateStore, userService, nodeService, cfg.Auth)
+	auditService, err := audit.NewServiceWithDB(db, cfg.Database.Driver, cfg.Audit, cfg.Auth.DemoDirectoryEnabled)
+	if err != nil {
+		return &App{startupErr: err}
+	}
 
 	handler := httpserver.New(cfgManager, authService, userService, permissionService, nodeService, subscriptionService, auditService)
 
@@ -180,8 +197,7 @@ func newPostgresStateStore(cfg config.Config, fallback *storage.FileStore) (stor
 }
 
 func bootstrapStateStore(src storage.Store, dst storage.Store) error {
-	keys := []string{"users", "permissions", "nodes", "subscriptions", "audit_logs", "traffic_records"}
-	for _, key := range keys {
+	for _, key := range bootstrapStateKeys {
 		var existing json.RawMessage
 		err := dst.Load(key, &existing)
 		switch err {
@@ -226,4 +242,34 @@ func configPath() string {
 		return path
 	}
 	return filepath.Join(".", "config", "control-plane.yaml")
+}
+
+func validateStartupConfig(cfg config.Config) error {
+	if publicBaseURLLooksLocal(cfg.Server.PublicBaseURL) {
+		return nil
+	}
+	if strings.TrimSpace(cfg.Auth.LocalAdmin.Password) == "" || strings.TrimSpace(cfg.Auth.LocalAdmin.Password) == auth.DefaultLocalAdminPassword {
+		return fmt.Errorf("refusing external deployment with default local admin password; set auth.local_admin.password or V2_PLANE_LOCAL_ADMIN_PASSWORD")
+	}
+	if cfg.Auth.DemoDirectoryEnabled {
+		return fmt.Errorf("refusing external deployment with demo directory enabled")
+	}
+	return nil
+}
+
+func publicBaseURLLooksLocal(raw string) bool {
+	if strings.TrimSpace(raw) == "" {
+		return true
+	}
+	parsed, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	host := strings.TrimSpace(parsed.Hostname())
+	switch strings.ToLower(host) {
+	case "", "localhost", "127.0.0.1", "::1":
+		return true
+	default:
+		return false
+	}
 }

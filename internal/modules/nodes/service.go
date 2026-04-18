@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"v2-plane/internal/config"
 	"v2-plane/internal/storage"
 )
 
@@ -87,11 +88,15 @@ type Service struct {
 	nodes  []Node
 }
 
-func NewService(store storage.Store) *Service {
-	s := &Service{
-		store:  store,
-		nextID: 4,
-		nodes: []Node{
+func NewService(store storage.Store, authCfg ...config.AuthConfig) *Service {
+	useDemoDefaults := true
+	if len(authCfg) > 0 {
+		useDemoDefaults = authCfg[0].DemoDirectoryEnabled
+	}
+	nodes := []Node{}
+	nextID := int64(1)
+	if useDemoDefaults {
+		nodes = []Node{
 			{
 				ID:             1,
 				Name:           "上海 IEPL 01",
@@ -183,7 +188,13 @@ func NewService(store storage.Store) *Service {
 				Tags:           []string{"Anycast", "实验", "高带宽"},
 				Description:    "实验线路，当前离线，用于高吞吐场景测试。",
 			},
-		},
+		}
+		nextID = 4
+	}
+	s := &Service{
+		store:  store,
+		nextID: nextID,
+		nodes:  nodes,
 	}
 	_ = s.load()
 	return s

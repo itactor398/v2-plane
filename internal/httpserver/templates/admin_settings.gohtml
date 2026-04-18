@@ -306,9 +306,10 @@
       <section class="card">
         <div class="card-head">
           <h2>LDAP 设置</h2>
-          <p>保存后重启生效</p>
+          <p>保存后立即生效</p>
         </div>
         <form method="post" action="/admin/settings/save">
+          <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
           <input type="hidden" name="section" value="ldap">
           <div class="form">
             <div class="field">
@@ -320,22 +321,57 @@
             </div>
             <div class="field">
               <label>LDAP 地址</label>
-              <input type="text" name="ldap_host" value="{{ .LDAPHost }}">
+              <input type="text" name="ldap_host" value="{{ .LDAPHost }}" placeholder="ad.company.com:636">
             </div>
             <div class="field">
               <label>Base DN</label>
-              <input type="text" name="ldap_base_dn" value="{{ .LDAPBaseDN }}">
+              <input type="text" name="ldap_base_dn" value="{{ .LDAPBaseDN }}" placeholder="OU=Employees,DC=company,DC=com">
             </div>
             <div class="field">
               <label>Bind DN</label>
-              <input type="text" name="ldap_bind_dn" value="{{ .LDAPBindDN }}">
+              <input type="text" name="ldap_bind_dn" value="{{ .LDAPBindDN }}" placeholder="CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com">
+            </div>
+            <div class="field">
+              <label>Bind Password</label>
+              <input type="password" name="ldap_bind_password" placeholder="********" title="留空保持不变，输入新值才会更新">
             </div>
             <div class="field">
               <label>登录字段</label>
-              <input type="text" name="ldap_login_field" value="{{ .LDAPLoginField }}">
+              <input type="text" name="ldap_login_field" value="{{ .LDAPLoginField }}" placeholder="sAMAccountName">
+            </div>
+            <div class="field">
+              <label>User Filter</label>
+              <input type="text" name="ldap_user_filter" value="{{ .LDAPUserFilter }}" placeholder="(&(objectClass=user)(sAMAccountName={login}))">
+            </div>
+            <div class="field">
+              <label>用户名字段</label>
+              <input type="text" name="ldap_user_name_field" value="{{ .LDAPUserNameField }}" placeholder="displayName">
+            </div>
+            <div class="field">
+              <label>邮箱字段</label>
+              <input type="text" name="ldap_email_field" value="{{ .LDAPEmailField }}" placeholder="mail">
+            </div>
+            <div class="field">
+              <label>用户组字段</label>
+              <input type="text" name="ldap_group_field" value="{{ .LDAPGroupField }}" placeholder="memberOf">
+            </div>
+            <div class="field">
+              <label>StartTLS</label>
+              <select name="ldap_starttls">
+                <option value="false" {{ if not .LDAPStartTLS }}selected{{ end }}>关闭</option>
+                <option value="true" {{ if .LDAPStartTLS }}selected{{ end }}>启用</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>TLS 校验</label>
+              <select name="ldap_insecure_skip_verify">
+                <option value="false" {{ if not .LDAPInsecure }}selected{{ end }}>严格校验</option>
+                <option value="true" {{ if .LDAPInsecure }}selected{{ end }}>跳过校验</option>
+              </select>
             </div>
           </div>
           <div class="actions">
+            <button type="submit" formaction="/admin/settings/test-ldap">测试连通性</button>
             <button class="primary" type="submit">保存</button>
           </div>
         </form>
@@ -344,9 +380,10 @@
       <section class="card">
         <div class="card-head">
           <h2>SSO 设置</h2>
-          <p>保存后重启生效</p>
+          <p>保存后立即生效</p>
         </div>
         <form method="post" action="/admin/settings/save">
+          <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
           <input type="hidden" name="section" value="oidc">
           <div class="form">
             <div class="field">
@@ -358,19 +395,42 @@
             </div>
             <div class="field">
               <label>OIDC Issuer</label>
-              <input type="text" name="oidc_issuer" value="{{ .OIDCIssuer }}">
+              <input type="text" name="oidc_issuer" value="{{ .OIDCIssuer }}" placeholder="https://sso.company.com">
             </div>
             <div class="field">
               <label>Client ID</label>
-              <input type="text" name="oidc_client_id" value="{{ .OIDCClientID }}">
+              <input type="text" name="oidc_client_id" value="{{ .OIDCClientID }}" placeholder="v2-plane">
+            </div>
+            <div class="field">
+              <label>Client Secret</label>
+              <input type="password" name="oidc_client_secret" placeholder="********" title="留空保持不变，输入新值才会更新">
             </div>
             <div class="field">
               <label>Redirect URI</label>
-              <input type="text" name="oidc_redirect_uri" value="{{ .OIDCRedirect }}">
+              <input type="text" name="oidc_redirect_uri" value="{{ .OIDCRedirect }}" placeholder="https://panel.company.com/_auth/callback/enterprise">
             </div>
             <div class="field">
               <label>Email Claim</label>
-              <input type="text" name="oidc_email_claim" value="{{ .OIDCEmailClaim }}">
+              <input type="text" name="oidc_email_claim" value="{{ .OIDCEmailClaim }}" placeholder="email">
+            </div>
+            <div class="field">
+              <label>UserName Claim</label>
+              <input type="text" name="oidc_user_name_claim" value="{{ .OIDCUserNameClaim }}" placeholder="preferred_username">
+            </div>
+            <div class="field">
+              <label>Groups Claim</label>
+              <input type="text" name="oidc_groups_claim" value="{{ .OIDCGroupsClaim }}" placeholder="groups">
+            </div>
+            <div class="field">
+              <label>Scopes</label>
+              <input type="text" name="oidc_scopes" value="{{ join .OIDCScopes ", " }}" placeholder="openid, profile, email">
+            </div>
+            <div class="field">
+              <label>TLS 校验</label>
+              <select name="oidc_insecure_skip_verify">
+                <option value="false" {{ if not .OIDCInsecure }}selected{{ end }}>严格校验</option>
+                <option value="true" {{ if .OIDCInsecure }}selected{{ end }}>跳过校验</option>
+              </select>
             </div>
           </div>
           <div class="actions">
@@ -385,6 +445,7 @@
           <p>启用后会使用 PostgreSQL 持久化，保存后重启生效</p>
         </div>
         <form method="post" action="/admin/settings/save">
+          <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
           <input type="hidden" name="section" value="database">
           <div class="form">
             <div class="field">
@@ -423,7 +484,7 @@
             </div>
             <div class="field">
               <label>密码</label>
-              <input type="text" name="db_password" value="{{ .DBPassword }}">
+              <input type="password" name="db_password" placeholder="********" title="留空保持不变，输入新值才会更新">
             </div>
             <div class="field">
               <label>SSL Mode</label>
@@ -442,6 +503,7 @@
           <p>控制是否接收节点上报的流量审计与访问域名 / 外部 IP 审计；控制面对入库立即生效，节点本地采集行为会在下一次 node-agent 同步后生效</p>
         </div>
         <form method="post" action="/admin/settings/save">
+          <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
           <input type="hidden" name="section" value="audit">
           <div class="form">
             <div class="field">
@@ -457,6 +519,26 @@
                 <option value="true" {{ if .AccessAuditEnabled }}selected{{ end }}>启用</option>
                 <option value="false" {{ if not .AccessAuditEnabled }}selected{{ end }}>停用</option>
               </select>
+            </div>
+            <div class="field">
+              <label>系统日志保留天数</label>
+              <input type="text" name="log_retention_days" value="{{ .LogRetentionDays }}" placeholder="0 表示不清理">
+            </div>
+            <div class="field">
+              <label>流量记录保留天数</label>
+              <input type="text" name="traffic_retention_days" value="{{ .TrafficRetentionDays }}" placeholder="0 表示不清理">
+            </div>
+            <div class="field">
+              <label>在线会话保留天数</label>
+              <input type="text" name="online_session_retention_days" value="{{ .OnlineSessionRetentionDays }}" placeholder="0 表示不清理">
+            </div>
+            <div class="field">
+              <label>节点运行时事件保留天数</label>
+              <input type="text" name="node_event_retention_days" value="{{ .NodeEventRetentionDays }}" placeholder="0 表示不清理">
+            </div>
+            <div class="field">
+              <label>访问记录保留天数</label>
+              <input type="text" name="access_retention_days" value="{{ .AccessRetentionDays }}" placeholder="0 表示不清理">
             </div>
           </div>
           <div class="actions">

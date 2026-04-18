@@ -13,6 +13,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"v2-plane/internal/config"
 	"v2-plane/internal/modules/nodes"
 	"v2-plane/internal/modules/users"
 	"v2-plane/internal/storage"
@@ -51,14 +52,15 @@ type persisted struct {
 	Profiles []ClientProfile             `json:"profiles"`
 }
 
-func NewService(store storage.Store, userService *users.Service, nodeService *nodes.Service) *Service {
-	s := &Service{
-		store:       store,
-		userService: userService,
-		nodeService: nodeService,
-		nextID:      4,
-		users:       map[string]UserSubscription{},
-		profiles: []ClientProfile{
+func NewService(store storage.Store, userService *users.Service, nodeService *nodes.Service, authCfg ...config.AuthConfig) *Service {
+	useDemoDefaults := true
+	if len(authCfg) > 0 {
+		useDemoDefaults = authCfg[0].DemoDirectoryEnabled
+	}
+	profiles := []ClientProfile{}
+	nextID := int64(1)
+	if useDemoDefaults {
+		profiles = []ClientProfile{
 			{
 				ID:             1,
 				Name:           "Clash Meta 标准",
@@ -71,7 +73,16 @@ func NewService(store storage.Store, userService *users.Service, nodeService *no
 			},
 			{ID: 2, Name: "sing-box 标准", ClientType: "singbox", Enabled: true, Rules: []string{"默认规则", "企业内网直连"}, Description: "适用于 sing-box"},
 			{ID: 3, Name: "v2rayN 标准", ClientType: "v2ray", Enabled: true, Rules: []string{"默认规则"}, Description: "适用于 v2rayN / v2rayNG"},
-		},
+		}
+		nextID = 4
+	}
+	s := &Service{
+		store:       store,
+		userService: userService,
+		nodeService: nodeService,
+		nextID:      nextID,
+		users:       map[string]UserSubscription{},
+		profiles:    profiles,
 	}
 	_ = s.load()
 	return s

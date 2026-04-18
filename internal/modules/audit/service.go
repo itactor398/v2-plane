@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"database/sql"
 	"fmt"
 	"net"
 	"net/url"
@@ -9,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"v2-plane/internal/storage"
+	"v2-plane/internal/config"
 )
 
 type Log struct {
@@ -103,7 +104,9 @@ type TrafficCounterSnapshot struct {
 
 type Service struct {
 	mu            sync.RWMutex
-	store         storage.Store
+	cfg           config.AuditConfig
+	lastRetention time.Time
+	structured    *sqlAuditStore
 	logs          []Log
 	traffic       []TrafficRecord
 	trafficTotals map[string]TrafficCounterSnapshot
@@ -112,38 +115,87 @@ type Service struct {
 	accessRecords []AccessRecord
 }
 
-func NewService(store storage.Store) *Service {
+func NewService() *Service {
+	return newService(config.Default().Audit, true)
+}
+
+func newService(cfg config.AuditConfig, seedDemo bool) *Service {
 	now := time.Now()
-	s := &Service{
-		store:         store,
-		trafficTotals: map[string]TrafficCounterSnapshot{},
-		logs: []Log{
+	logs := []Log{}
+	traffic := []TrafficRecord{}
+	onlineIPs := []OnlineSession{}
+	nodeAudit := []NodeAuditEvent{}
+	accessRecords := []AccessRecord{}
+	if seedDemo {
+		logs = []Log{
 			{Time: now.Format("2006-01-02 15:04:05"), EventType: "auth.login", Result: "success", Message: "alice@company.com login success"},
 			{Time: now.Add(-30 * time.Minute).Format("2006-01-02 15:04:05"), EventType: "permission.rule.create", Result: "success", Message: "admin@local created permission rule 产研登录组"},
 			{Time: now.Add(-2 * time.Hour).Format("2006-01-02 15:04:05"), EventType: "subscription.profile.update", Result: "success", Message: "admin@local updated subscription profile 2"},
-		},
-		traffic: []TrafficRecord{
+		}
+		traffic = []TrafficRecord{
 			{Time: now.Add(-25 * time.Minute).Format("2006-01-02 15:04:05"), UserEmail: "alice@company.com", NodeName: "上海 IEPL 01", UploadMB: 120, DownloadMB: 860, RequestCount: 1240, SourceIP: "10.0.1.25", Location: "Shanghai"},
 			{Time: now.Add(-2 * time.Hour).Format("2006-01-02 15:04:05"), UserEmail: "admin@local", NodeName: "香港 BGP 02", UploadMB: 45, DownloadMB: 210, RequestCount: 320, SourceIP: "10.0.0.8", Location: "Hong Kong"},
 			{Time: now.Add(-5 * time.Hour).Format("2006-01-02 15:04:05"), UserEmail: "alice@company.com", NodeName: "香港 BGP 02", UploadMB: 88, DownloadMB: 402, RequestCount: 780, SourceIP: "10.0.1.25", Location: "Hong Kong"},
 			{Time: now.Add(-27 * time.Hour).Format("2006-01-02 15:04:05"), UserEmail: "admin@local", NodeName: "上海 IEPL 01", UploadMB: 33, DownloadMB: 160, RequestCount: 210, SourceIP: "10.0.0.8", Location: "Shanghai"},
-		},
-		onlineIPs: []OnlineSession{
+		}
+		onlineIPs = []OnlineSession{
 			{Time: now.Add(-10 * time.Minute).Format("2006-01-02 15:04:05"), UserEmail: "alice@company.com", NodeName: "上海 IEPL 01", SourceIP: "10.0.1.25", LastSeenAt: now.Add(-2 * time.Minute).Format("2006-01-02 15:04:05"), Location: "Shanghai"},
-		},
-		nodeAudit: []NodeAuditEvent{
+		}
+		nodeAudit = []NodeAuditEvent{
 			{Time: now.Add(-1 * time.Minute).Format("2006-01-02 15:04:05"), NodeName: "上海 IEPL 01", Level: "info", EventType: "runtime.reload", Message: "xray config reloaded", Detail: "sync once completed"},
-		},
-		accessRecords: []AccessRecord{
+		}
+		accessRecords = []AccessRecord{
 			{Time: now.Add(-4 * time.Minute).Format("2006-01-02 15:04:05"), UserEmail: "alice@company.com", NodeName: "上海 IEPL 01", SourceIP: "10.0.1.25", Target: "tcp:chat.openai.com:443", TargetHost: "chat.openai.com", TargetPort: "443", Network: "tcp", Status: "accepted", Detour: "inbound-main >> direct"},
 			{Time: now.Add(-9 * time.Minute).Format("2006-01-02 15:04:05"), UserEmail: "alice@company.com", NodeName: "香港 BGP 02", SourceIP: "10.0.1.25", Target: "udp:8.8.8.8:53", TargetIP: "8.8.8.8", TargetPort: "53", Network: "udp", Status: "accepted", Detour: "inbound-main >> direct"},
-		},
+		}
 	}
-	_ = s.load()
+	s := &Service{
+		cfg:           cfg,
+		trafficTotals: map[string]TrafficCounterSnapshot{},
+		logs:          logs,
+		traffic:       traffic,
+		onlineIPs:     onlineIPs,
+		nodeAudit:     nodeAudit,
+		accessRecords: accessRecords,
+	}
 	return s
 }
 
+func NewServiceWithDB(db *sql.DB, driver string, cfg config.AuditConfig, seedDemo bool) (*Service, error) {
+	service := newService(cfg, seedDemo)
+	if db == nil {
+		return service, nil
+	}
+	structured, err := newSQLAuditStore(db, driver)
+	if err != nil {
+		return nil, err
+	}
+	if err := structured.bootstrapFromService(service); err != nil {
+		return nil, err
+	}
+	service.structured = structured
+	if err := service.applyRetentionNow(cfg); err != nil {
+		return nil, err
+	}
+	return service, nil
+}
+
+func (s *Service) UpdateConfig(cfg config.AuditConfig) {
+	s.mu.Lock()
+	s.cfg = cfg
+	s.mu.Unlock()
+	if s.structured != nil {
+		_ = s.applyRetentionNow(cfg)
+	}
+}
+
 func (s *Service) List() []Log {
+	if s.structured != nil {
+		items, err := s.structured.ListLogs()
+		if err == nil {
+			return items
+		}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := make([]Log, len(s.logs))
@@ -152,6 +204,12 @@ func (s *Service) List() []Log {
 }
 
 func (s *Service) RecentLogsForUser(email string, limit int) []Log {
+	if s.structured != nil {
+		items, err := s.structured.RecentLogsForUser(email, limit)
+		if err == nil {
+			return items
+		}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := make([]Log, 0, limit)
@@ -169,6 +227,12 @@ func (s *Service) RecentLogsForUser(email string, limit int) []Log {
 }
 
 func (s *Service) Append(eventType, result, message string) {
+	if s.structured != nil {
+		if err := s.structured.AppendLog(eventType, result, message); err == nil {
+			s.maybeApplyRetention()
+		}
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.logs = append([]Log{{
@@ -177,20 +241,32 @@ func (s *Service) Append(eventType, result, message string) {
 		Result:    result,
 		Message:   message,
 	}}, s.logs...)
-	_ = s.saveLocked()
 }
 
 func (s *Service) AppendTrafficBatch(records []TrafficRecord) {
+	if s.structured != nil {
+		if err := s.structured.AppendTrafficBatch(records); err == nil {
+			s.maybeApplyRetention()
+		}
+		return
+	}
 	if len(records) == 0 {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.traffic = append(records, s.traffic...)
-	_ = s.saveLocked()
 }
 
 func (s *Service) AppendCumulativeTrafficBatch(records []TrafficRecord) ([]TrafficRecord, float64) {
+	if s.structured != nil {
+		deltas, total, err := s.structured.AppendCumulativeTrafficBatch(records)
+		if err == nil {
+			s.maybeApplyRetention()
+			return deltas, total
+		}
+		return nil, 0
+	}
 	if len(records) == 0 {
 		return nil, 0
 	}
@@ -235,7 +311,6 @@ func (s *Service) AppendCumulativeTrafficBatch(records []TrafficRecord) ([]Traff
 	if len(deltas) > 0 {
 		s.traffic = append(deltas, s.traffic...)
 	}
-	_ = s.saveLocked()
 	return deltas, totalMB
 }
 
@@ -244,26 +319,42 @@ func (s *Service) AppendOnlineEvent(nodeName string, onlineUsers int) {
 }
 
 func (s *Service) AppendOnlineSessions(sessions []OnlineSession) {
+	if s.structured != nil {
+		if err := s.structured.AppendOnlineSessions(sessions); err == nil {
+			s.maybeApplyRetention()
+		}
+		return
+	}
 	if len(sessions) == 0 {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.onlineIPs = append(sessions, s.onlineIPs...)
-	_ = s.saveLocked()
 }
 
 func (s *Service) AppendNodeAuditEvents(events []NodeAuditEvent) {
+	if s.structured != nil {
+		if err := s.structured.AppendNodeAuditEvents(events); err == nil {
+			s.maybeApplyRetention()
+		}
+		return
+	}
 	if len(events) == 0 {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.nodeAudit = append(events, s.nodeAudit...)
-	_ = s.saveLocked()
 }
 
 func (s *Service) AppendAccessRecords(records []AccessRecord) {
+	if s.structured != nil {
+		if err := s.structured.AppendAccessRecords(records); err == nil {
+			s.maybeApplyRetention()
+		}
+		return
+	}
 	if len(records) == 0 {
 		return
 	}
@@ -273,10 +364,15 @@ func (s *Service) AppendAccessRecords(records []AccessRecord) {
 		normalizeAccessRecord(&records[i])
 	}
 	s.accessRecords = append(records, s.accessRecords...)
-	_ = s.saveLocked()
 }
 
 func (s *Service) RecentOnlineSessions(limit int) []OnlineSession {
+	if s.structured != nil {
+		items, err := s.structured.RecentOnlineSessions(limit)
+		if err == nil {
+			return items
+		}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if limit <= 0 || limit > len(s.onlineIPs) {
@@ -288,6 +384,12 @@ func (s *Service) RecentOnlineSessions(limit int) []OnlineSession {
 }
 
 func (s *Service) RecentNodeAudit(limit int) []NodeAuditEvent {
+	if s.structured != nil {
+		items, err := s.structured.RecentNodeAudit(limit)
+		if err == nil {
+			return items
+		}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if limit <= 0 || limit > len(s.nodeAudit) {
@@ -299,46 +401,116 @@ func (s *Service) RecentNodeAudit(limit int) []NodeAuditEvent {
 }
 
 func (s *Service) RecentAccessRecords(limit int) []AccessRecord {
+	if s.structured != nil {
+		items, err := s.structured.AccessRecords("", time.Time{}, time.Time{}, "", limit)
+		if err == nil {
+			return items
+		}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return filterAccessRecords(s.accessRecords, "", time.Time{}, time.Time{}, "", limit)
 }
 
 func (s *Service) RecentTraffic(limit int) []TrafficRecord {
+	if s.structured != nil {
+		items, err := s.structured.TrafficRecords("", time.Time{}, time.Time{}, limit)
+		if err == nil {
+			return items
+		}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return filterTrafficRecords(s.traffic, "", time.Time{}, time.Time{}, limit)
 }
 
 func (s *Service) RecentTrafficByUser(email string, limit int) []TrafficRecord {
+	if s.structured != nil {
+		items, err := s.structured.TrafficRecords(email, time.Time{}, time.Time{}, limit)
+		if err == nil {
+			return items
+		}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return filterTrafficRecords(s.traffic, email, time.Time{}, time.Time{}, limit)
 }
 
 func (s *Service) SummaryForUser(email string) TrafficSummary {
+	if s.structured != nil {
+		rows, err := s.structured.TrafficRecords(email, time.Time{}, time.Time{}, 0)
+		if err == nil {
+			return summarizeTraffic(rows)
+		}
+	}
 	return summarizeTraffic(s.RecentTrafficByUser(email, 0))
 }
 
 func (s *Service) TrafficRecords(email string, start, end time.Time, limit int) []TrafficRecord {
+	if s.structured != nil {
+		items, err := s.structured.TrafficRecords(email, start, end, limit)
+		if err == nil {
+			return items
+		}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return filterTrafficRecords(s.traffic, email, start, end, limit)
 }
 
 func (s *Service) AccessRecords(email string, start, end time.Time, targetKind string, limit int) []AccessRecord {
+	if s.structured != nil {
+		items, err := s.structured.AccessRecords(email, start, end, targetKind, limit)
+		if err == nil {
+			return items
+		}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return filterAccessRecords(s.accessRecords, email, start, end, targetKind, limit)
 }
 
 func (s *Service) UserActivity(email string, start, end time.Time) UserActivitySummary {
+	if s.structured != nil {
+		trafficRows, trafficErr := s.structured.TrafficRecords(email, start, end, 0)
+		accessRows, accessErr := s.structured.AccessRecords(email, start, end, "", 0)
+		if trafficErr == nil && accessErr == nil {
+			return summarizeUserActivity(trafficRows, accessRows)
+		}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	trafficRows := filterTrafficRecords(s.traffic, email, start, end, 0)
 	accessRows := filterAccessRecords(s.accessRecords, email, start, end, "", 0)
+	return summarizeUserActivity(trafficRows, accessRows)
+}
 
+func (s *Service) Overview() Overview {
+	if s.structured != nil {
+		rows, err := s.structured.TrafficRecords("", time.Time{}, time.Time{}, 0)
+		if err == nil {
+			return summarizeOverview(rows)
+		}
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return summarizeOverview(s.traffic)
+}
+
+func (s *Service) NodeTraffic(limit int) []TrafficSummaryRow {
+	if s.structured != nil {
+		rows, err := s.structured.TrafficRecords("", time.Time{}, time.Time{}, 0)
+		if err == nil {
+			return summarizeNodeTraffic(rows, limit)
+		}
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return summarizeNodeTraffic(s.traffic, limit)
+}
+
+func summarizeUserActivity(trafficRows []TrafficRecord, accessRows []AccessRecord) UserActivitySummary {
 	summary := UserActivitySummary{
 		AccessRecords: len(accessRows),
 	}
@@ -363,12 +535,10 @@ func (s *Service) UserActivity(email string, start, end time.Time) UserActivityS
 	return summary
 }
 
-func (s *Service) Overview() Overview {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	summary := summarizeTraffic(s.traffic)
+func summarizeOverview(rows []TrafficRecord) Overview {
+	summary := summarizeTraffic(rows)
 	users := map[string]struct{}{}
-	for _, row := range s.traffic {
+	for _, row := range rows {
 		users[row.UserEmail] = struct{}{}
 	}
 	return Overview{
@@ -381,16 +551,14 @@ func (s *Service) Overview() Overview {
 	}
 }
 
-func (s *Service) NodeTraffic(limit int) []TrafficSummaryRow {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+func summarizeNodeTraffic(rows []TrafficRecord, limit int) []TrafficSummaryRow {
 	type aggregate struct {
 		TotalMB      float64
 		RequestCount int
 		Users        map[string]struct{}
 	}
 	agg := map[string]*aggregate{}
-	for _, row := range s.traffic {
+	for _, row := range rows {
 		entry := agg[row.NodeName]
 		if entry == nil {
 			entry = &aggregate{Users: map[string]struct{}{}}
@@ -416,65 +584,38 @@ func (s *Service) NodeTraffic(limit int) []TrafficSummaryRow {
 	return out
 }
 
-func (s *Service) load() error {
-	if s.store == nil {
-		return nil
+func (s *Service) maybeApplyRetention() {
+	s.mu.Lock()
+	cfg := s.cfg
+	last := s.lastRetention
+	now := time.Now()
+	if !last.IsZero() && now.Sub(last) < time.Hour {
+		s.mu.Unlock()
+		return
 	}
-	if err := s.store.Load("audit_logs", &s.logs); err != nil && err != storage.ErrNotFound {
-		return err
+	s.lastRetention = now
+	s.mu.Unlock()
+
+	if err := s.structured.ApplyRetention(cfg, now); err != nil {
+		s.mu.Lock()
+		s.lastRetention = last
+		s.mu.Unlock()
 	}
-	if err := s.store.Load("traffic_records", &s.traffic); err != nil && err != storage.ErrNotFound {
-		return err
-	}
-	if err := s.store.Load("traffic_counters", &s.trafficTotals); err != nil && err != storage.ErrNotFound {
-		return err
-	}
-	if s.trafficTotals == nil {
-		s.trafficTotals = map[string]TrafficCounterSnapshot{}
-	}
-	if err := s.store.Load("online_sessions", &s.onlineIPs); err != nil && err != storage.ErrNotFound {
-		return err
-	}
-	if err := s.store.Load("node_audit_events", &s.nodeAudit); err != nil && err != storage.ErrNotFound {
-		return err
-	}
-	if err := s.store.Load("access_records", &s.accessRecords); err != nil && err != storage.ErrNotFound {
-		return err
-	}
-	changed := false
-	for i := range s.accessRecords {
-		before := s.accessRecords[i]
-		normalizeAccessRecord(&s.accessRecords[i])
-		if s.accessRecords[i] != before {
-			changed = true
-		}
-	}
-	if changed {
-		_ = s.saveLocked()
-	}
-	return nil
 }
 
-func (s *Service) saveLocked() error {
-	if s.store == nil {
+func (s *Service) applyRetentionNow(cfg config.AuditConfig) error {
+	if s.structured == nil {
 		return nil
 	}
-	if err := s.store.Save("audit_logs", s.logs); err != nil {
+	now := time.Now()
+	if err := s.structured.ApplyRetention(cfg, now); err != nil {
 		return err
 	}
-	if err := s.store.Save("traffic_records", s.traffic); err != nil {
-		return err
-	}
-	if err := s.store.Save("traffic_counters", s.trafficTotals); err != nil {
-		return err
-	}
-	if err := s.store.Save("online_sessions", s.onlineIPs); err != nil {
-		return err
-	}
-	if err := s.store.Save("node_audit_events", s.nodeAudit); err != nil {
-		return err
-	}
-	return s.store.Save("access_records", s.accessRecords)
+	s.mu.Lock()
+	s.lastRetention = now
+	s.cfg = cfg
+	s.mu.Unlock()
+	return nil
 }
 
 func summarizeTraffic(rows []TrafficRecord) TrafficSummary {

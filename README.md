@@ -38,16 +38,20 @@
 当前可演示模块：
 
 - `auth`
-  - 账号密码登录
-  - OIDC / SSO 登录演示
-  - 本地会话签发
+  - 本地管理员登录
+  - 真实 LDAP 登录代码路径
+  - 真实 OIDC / SSO 授权码登录代码路径
+  - 本地会话签发与持久化
   - 内置本地管理员 `admin / admin`
 - `users`
   - 本地用户列表
   - 归档 / 恢复 / 硬删除
 - `permissions`
-  - LDAP 目录树演示
+  - 真实 LDAP 目录树同步
   - 权限规则管理
+  - 规则拖动排序
+  - 规则顺序保存
+  - OU / 用户组 / 用户目标选择器
   - 匹配类型：
     - OU
     - 用户组
@@ -70,6 +74,11 @@
   - 域名访问 / 纯 IP 访问筛选
   - 当前结果集搜索
   - 最近访问目标 / 域名审计 MVP
+  - 结构化数据库存储
+  - retention
+  - 日志页：
+    - 系统日志
+    - 节点运行时事件
 - `nodes`
   - 节点列表
   - 节点参数录入
@@ -84,6 +93,7 @@
   - 审计设置
     - 流量审计开关
     - 访问域名 / 外部 IP 审计开关
+    - 审计 retention
 
 ## 当前存储模式
 
@@ -103,6 +113,12 @@
 生产环境可切换为：
 
 - `PostgreSQL`
+
+当前审计存储说明：
+
+- 审计日志、流量记录、在线会话、节点运行时事件、访问记录
+  已使用结构化表持久化
+- 审计不再依赖整块 JSON 状态作为主存储
 
 ## 当前演示路由
 
@@ -251,12 +267,15 @@ cd /opt/v2/v2-plane
 bash demo/run.sh
 ```
 
-默认演示账号：
+默认本地管理员账号：
 
 - 本地管理员：`admin / admin`
-- LDAP 演示用户：`alice / 任意密码`
-- LDAP 拒绝示例：`contractor / 任意密码`
-- SSO 演示：访问 `/login/sso/enterprise`
+
+说明：
+
+- `demo/control-plane.sqlite.yaml` 当前会按文件中的认证开关运行
+- 当 `auth.demo_directory_enabled: true` 时，可验证演示 LDAP / SSO
+- 当 `auth.demo_directory_enabled: false` 时，可直接用真实 LDAP 联调
 
 当前 demo 还支持：
 
@@ -314,8 +333,8 @@ go build -o bin/v2-plane ./cmd/server
 
 近阶段优先级仍然是：
 
-1. 真实 LDAP 接入
-2. 真实 OIDC 接入
-3. 节点管理
+1. 本地管理员密码哈希化
+2. 真实 LDAP / OIDC 企业环境联调
+3. 更完整的节点运维能力
 4. 更完整的订阅策略与模板管理
 5. 更丰富的审计统计

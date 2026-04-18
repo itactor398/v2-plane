@@ -71,8 +71,170 @@
     .topbar-actions { display: flex; gap: 10px; }
     .topbar-actions a { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: #fff; color: var(--ink); text-decoration: none; font-size: 14px; font-weight: 600; }
     .card { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow); overflow: hidden; }
-    .card-head { display: flex; justify-content: space-between; align-items: center; padding: 18px 20px; border-bottom: 1px solid var(--line); }
-    .card-head h2 { margin: 0; font-size: 18px; }
+    .card-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 18px 20px; border-bottom: 1px solid var(--line); }
+    .view-tabs {
+      display: inline-flex;
+      gap: 8px;
+      padding: 4px;
+      border-radius: 12px;
+      background: var(--soft);
+    }
+    .view-tabs a {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 34px;
+      padding: 0 12px;
+      border-radius: 10px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 650;
+    }
+    .view-tabs a.active {
+      background: #fff;
+      color: var(--ink);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+    }
+    .runtime-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--line);
+      background: #fbfcfd;
+    }
+    .runtime-toolbar span {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .filter-tabs {
+      display: inline-flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .filter-tabs a {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 30px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 650;
+    }
+    .filter-tabs a.active {
+      border-color: #111827;
+      color: #111827;
+      background: #f3f4f6;
+    }
+    .level-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 64px;
+      min-height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+    .level-info {
+      color: #1d4ed8;
+      background: #dbeafe;
+      border: 1px solid #bfdbfe;
+    }
+    .level-warn {
+      color: #b45309;
+      background: #fef3c7;
+      border: 1px solid #fde68a;
+    }
+    .level-error {
+      color: #b91c1c;
+      background: #fee2e2;
+      border: 1px solid #fecaca;
+    }
+    .pager {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding: 16px 20px;
+      border-top: 1px solid var(--line);
+      background: #fbfcfd;
+    }
+    .pager-meta {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.7;
+    }
+    .pager-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .pager-form {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 0;
+    }
+    .pager-form label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .pager-form select,
+    .pager-form input {
+      min-height: 34px;
+      padding: 0 10px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 650;
+    }
+    .pager-form input {
+      width: 74px;
+    }
+    .pager-form button,
+    .pager-actions a,
+    .pager-actions span {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 34px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 650;
+    }
+    .pager-form button {
+      cursor: pointer;
+    }
+    .pager-actions span.disabled {
+      color: #9ca3af;
+      background: #f9fafb;
+    }
     table { width: 100%; border-collapse: collapse; }
     th, td { padding: 14px 16px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; font-size: 14px; }
     th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; background: #fbfcfd; }
@@ -81,6 +243,13 @@
       .sidebar { position: static; width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
       .content { margin-left: 0; padding: 18px; }
       .topbar { flex-direction: column; align-items: flex-start; }
+      .pager {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .pager-form {
+        flex-wrap: wrap;
+      }
     }
   </style>
 </head>
@@ -118,8 +287,46 @@
 
     <section class="card">
       <div class="card-head">
-        <h2>审计日志</h2>
+        <div class="view-tabs">
+          <a class="{{ if eq .ActiveView "system" }}active{{ end }}" href="{{ .SystemLogsURL }}">系统日志</a>
+          <a class="{{ if eq .ActiveView "runtime" }}active{{ end }}" href="{{ .RuntimeEventsURL }}">节点运行时事件</a>
+        </div>
       </div>
+      {{ if eq .ActiveView "runtime" }}
+      <div class="runtime-toolbar">
+        <span>按级别筛选</span>
+        <div class="filter-tabs">
+          <a class="{{ if eq .ActiveRuntimeLevel "all" }}active{{ end }}" href="{{ .RuntimeLevelAllURL }}">全部</a>
+          <a class="{{ if eq .ActiveRuntimeLevel "info" }}active{{ end }}" href="{{ .RuntimeLevelInfoURL }}">INFO</a>
+          <a class="{{ if eq .ActiveRuntimeLevel "warn" }}active{{ end }}" href="{{ .RuntimeLevelWarnURL }}">WARN</a>
+          <a class="{{ if eq .ActiveRuntimeLevel "error" }}active{{ end }}" href="{{ .RuntimeLevelErrorURL }}">ERROR</a>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>时间</th>
+            <th>节点</th>
+            <th>事件</th>
+            <th>级别</th>
+            <th>消息</th>
+            <th>详情</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{ range .RuntimeEvents }}
+          <tr>
+            <td>{{ .Time }}</td>
+            <td>{{ .Node }}</td>
+            <td>{{ .Event }}</td>
+            <td><span class="level-badge {{ .LevelClass }}">{{ .Level }}</span></td>
+            <td>{{ .Message }}</td>
+            <td>{{ .Detail }}</td>
+          </tr>
+          {{ end }}
+        </tbody>
+      </table>
+      {{ else }}
       <table>
         <thead>
           <tr>
@@ -132,7 +339,7 @@
           </tr>
         </thead>
         <tbody>
-          {{ range .Logs }}
+          {{ range .SystemLogs }}
           <tr>
             <td>{{ .Time }}</td>
             <td>{{ .Actor }}</td>
@@ -144,6 +351,45 @@
           {{ end }}
         </tbody>
       </table>
+      {{ end }}
+      <div class="pager">
+        <div class="pager-meta">
+          共 {{ .Pagination.Total }} 条
+          {{ if gt .Pagination.Total 0 }}
+            ，当前显示 {{ .Pagination.Start }} - {{ .Pagination.End }} 条
+          {{ end }}
+          ，第 {{ .Pagination.Page }} / {{ .Pagination.TotalPages }} 页
+        </div>
+        <div class="pager-actions">
+          <form method="get" action="/admin/logs" class="pager-form">
+            <input type="hidden" name="view" value="{{ .ActiveView }}">
+            {{ if eq .ActiveView "runtime" }}
+            <input type="hidden" name="level" value="{{ .ActiveRuntimeLevel }}">
+            {{ end }}
+            <label>每页
+              <select name="limit">
+                {{ range .DisplayLimitOptions }}
+                <option value="{{ . }}" {{ if eq $.Pagination.PageSize . }}selected{{ end }}>{{ . }}</option>
+                {{ end }}
+              </select>
+            </label>
+            <label>跳到
+              <input type="number" name="page" min="1" max="{{ .Pagination.TotalPages }}" value="{{ .Pagination.Page }}">
+            </label>
+            <button type="submit">跳转</button>
+          </form>
+          {{ if .Pagination.HasPrev }}
+          <a href="{{ .Pagination.PrevURL }}">上一页</a>
+          {{ else }}
+          <span class="disabled">上一页</span>
+          {{ end }}
+          {{ if .Pagination.HasNext }}
+          <a href="{{ .Pagination.NextURL }}">下一页</a>
+          {{ else }}
+          <span class="disabled">下一页</span>
+          {{ end }}
+        </div>
+      </div>
     </section>
   </main>
 </body>

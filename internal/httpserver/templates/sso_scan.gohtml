@@ -87,8 +87,8 @@
     <p>这里模拟公司内部 OIDC SSO 的扫码页。实际环境里，认证桥只负责接回调，不负责自己发明扫码协议。</p>
     <div class="qr"></div>
     <div class="actions">
-      <a class="button" href="/callback/enterprise?email=admin@company.com">模拟扫码成功（管理员）</a>
-      <a class="button alt" href="/callback/enterprise?email=alice@company.com">模拟扫码成功（普通用户）</a>
+      <a class="button" href="{{ .AdminCallbackURL }}">模拟扫码成功（管理员）</a>
+      <a class="button alt" href="{{ .UserCallbackURL }}">模拟扫码成功（普通用户）</a>
       <a class="button alt" href="/login">返回登录页</a>
     </div>
   </section>

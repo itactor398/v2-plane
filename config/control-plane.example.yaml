@@ -14,20 +14,48 @@ database:
   sslmode: "disable"
 
 auth:
-  ldap_enabled: true
-  oidc_enabled: true
+  ldap_enabled: false
+  oidc_enabled: false
   default_policy: "deny"
+  demo_directory_enabled: false
+  session_duration_hours: 12
+  local_admin:
+    username: "admin"
+    # 建议通过环境变量 V2_PLANE_LOCAL_ADMIN_PASSWORD 注入，避免明文落盘。
+    password: ""
+    email: "admin@local"
+    user_name: "平台管理员"
   ldap:
     host: "ad.company.com:636"
     base_dn: "OU=Employees,DC=company,DC=com"
     bind_dn: "CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com"
+    bind_password: "ChangeMe"
     login_field: "sAMAccountName"
+    user_filter: "(&(objectClass=user)(sAMAccountName={login}))"
+    user_name_field: "displayName"
+    email_field: "mail"
+    group_field: "memberOf"
+    starttls: false
+    insecure_skip_verify: false
   oidc:
     issuer: "https://sso.company.com"
     client_id: "v2-plane"
+    client_secret: "ChangeMe"
     redirect_uri: "https://panel.company.com/_auth/callback/enterprise"
     email_claim: "email"
+    user_name_claim: "preferred_username"
+    groups_claim: "groups"
+    scopes:
+      - "openid"
+      - "profile"
+      - "email"
+    insecure_skip_verify: false
 
 audit:
   traffic_enabled: true
   access_enabled: true
+  log_retention_days: 180
+  traffic_retention_days: 90
+  online_session_retention_days: 7
+  node_event_retention_days: 30
+  access_retention_days: 7
