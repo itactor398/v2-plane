@@ -395,23 +395,7 @@
     .drag-cell {
       width: 52px;
       text-align: center;
-    }
-    .drag-handle {
-      display:inline-flex;
-      align-items:center;
-      justify-content:center;
-      width:28px;
-      height:28px;
-      border-radius:8px;
-      border:1px solid var(--line);
-      background:#fff;
-      color:var(--muted);
-      font-size:14px;
-      cursor:grab;
-      user-select:none;
-    }
-    .drag-handle:active {
-      cursor:grabbing;
+      white-space: nowrap;
     }
     .order-chip {
       display:inline-flex;
@@ -533,6 +517,12 @@
       flex-wrap:wrap;
       gap:8px;
     }
+    .target-chip-list.scrollable {
+      max-height:160px;
+      overflow:auto;
+      align-content:flex-start;
+      padding-right:4px;
+    }
     .target-chip {
       display:inline-flex;
       align-items:center;
@@ -546,8 +536,15 @@
       font-size:13px;
       font-weight:600;
     }
+    .target-chip.readonly {
+      gap:0;
+      padding:0 12px;
+    }
     .target-chip input {
       margin:0;
+      width:16px;
+      height:16px;
+      flex:none;
     }
     .hidden {
       display:none !important;
@@ -592,6 +589,9 @@
     }
     .picker-tree-node input {
       margin:0;
+      width:16px;
+      height:16px;
+      flex:none;
     }
     .dialog-actions {
       display: flex;
@@ -715,25 +715,22 @@
             <thead>
               <tr>
                 <th class="drag-cell">顺序</th>
-                <th style="width: 18%;">规则名称</th>
-                <th style="width: 14%;">匹配类型</th>
-                <th>匹配目标</th>
-                <th style="width: 14%;">权限策略</th>
-                <th style="width: 12%;">状态</th>
+                <th style="width: 36%;">规则名称</th>
+                <th style="width: 18%;">匹配类型</th>
+                <th style="width: 22%;">权限策略</th>
+                <th style="width: 14%;">状态</th>
               </tr>
             </thead>
             <tbody id="rule-table">
               {{ range .Rules }}
               <tr class="{{ if .Selected }}selected{{ end }}" draggable="true" data-id="{{ .ID }}" data-name="{{ .Name }}" data-match-type="{{ .MatchType }}" data-targets="{{ range $i, $v := .MatchTargets }}{{ if $i }}; {{ end }}{{ $v }}{{ end }}" data-display-targets="{{ range $i, $v := .MatchTargetLabels }}{{ if $i }}; {{ end }}{{ $v }}{{ end }}" data-policy="{{ .Policy }}" data-enabled="{{ if .Enabled }}true{{ else }}false{{ end }}">
                 <td class="drag-cell">
-                  <span class="drag-handle">≡</span>
                   <span class="order-chip"></span>
                 </td>
                 <td>{{ .Name }}</td>
                 <td>
                   <span class="badge badge-match">{{ .MatchType }}</span>
                 </td>
-                <td><div class="ou-list">{{ range $i, $v := .MatchTargetLabels }}{{ if $i }}；{{ end }}{{ $v }}{{ end }}</div></td>
                 <td>
                   {{ if eq .Policy "管理员" }}
                   <span class="badge badge-admin">{{ .Policy }}</span>
@@ -894,7 +891,9 @@
           </div>
           <div class="field" style="grid-column: 1 / -1;">
             <label>匹配目标</label>
-            <textarea id="view-targets" readonly></textarea>
+            <div class="target-picker">
+              <div class="target-chip-list scrollable" id="view-target-list"></div>
+            </div>
           </div>
         </div>
         <div class="dialog-actions">
@@ -946,18 +945,11 @@
           {{ end }}
         </div>
         <div id="picker-source-user" class="hidden">
-          {{ range .UserOptions }}
-          <label class="picker-tree-node" data-label="{{ .Label }}" data-value="{{ .Value }}">
-            <input type="checkbox" value="{{ .Value }}">
-            <span class="tree-dot"></span>
-            <span>{{ .Label }}</span>
-          </label>
-          {{ end }}
         </div>
       </div>
       <div class="dialog-actions">
         <button class="btn-secondary" type="button" data-close>取消</button>
-        <button class="btn-primary" type="button" id="ou-picker-confirm">添加所选 OU</button>
+        <button class="btn-primary" type="button" id="ou-picker-confirm">添加</button>
       </div>
     </div>
   </div>
@@ -977,6 +969,7 @@
     const createMatchType = document.getElementById('create-match-type');
     const editTargets = document.getElementById('edit-targets');
     const editMatchType = document.getElementById('edit-match-type');
+    const viewTargetList = document.getElementById('view-target-list');
     const selectedDNInputs = Array.from(document.querySelectorAll('.selected-dn-input'));
     const deleteForm = document.getElementById('delete-rule-form');
     const ouPickerModal = document.getElementById('ou-picker-modal');
@@ -988,6 +981,7 @@
     let draggedRow = null;
     let activeOUEditor = null;
     let orderDirty = false;
+    let userSearchRequest = 0;
 
     const ouEditors = {
       create: {
@@ -1094,8 +1088,20 @@
       document.getElementById('view-name').value = data.name;
       document.getElementById('view-match-type').value = data.matchType;
       document.getElementById('view-policy').value = data.policy;
-      document.getElementById('view-targets').value = data.displayTargets;
+      renderViewTargets(data.displayTargets);
       openModal('view-rule');
+    }
+
+    function renderViewTargets(raw) {
+      if (!viewTargetList) return;
+      const items = raw.split(/[;\n\r]+/).map((item) => item.trim()).filter(Boolean);
+      viewTargetList.innerHTML = '';
+      items.forEach((item) => {
+        const chip = document.createElement('span');
+        chip.className = 'target-chip readonly';
+        chip.textContent = item;
+        viewTargetList.appendChild(chip);
+      });
     }
 
     function openEdit() {
@@ -1135,8 +1141,8 @@
 
     viewButton.addEventListener('click', openView);
     editButton.addEventListener('click', openEdit);
-    createMatchType.addEventListener('change', () => syncOUTargetMode(ouEditors.create));
-    editMatchType.addEventListener('change', () => syncOUTargetMode(ouEditors.edit));
+    createMatchType.addEventListener('change', () => resetTargetsForTypeChange(ouEditors.create));
+    editMatchType.addEventListener('change', () => resetTargetsForTypeChange(ouEditors.edit));
     deleteButton.addEventListener('click', () => {
       const data = selectedData();
       if (!data) return;
@@ -1213,18 +1219,31 @@
       syncOUTargetChips(editor);
     }
 
+    function resetTargetsForTypeChange(editor) {
+      editor.textarea.value = '';
+      syncOUTargetMode(editor);
+    }
+
     function openOUPicker(editor) {
       activeOUEditor = editor;
       const type = currentPickerType(editor);
       targetPickerTitle.textContent = pickerTypeTitle(type);
-      ouPickerTree.innerHTML = pickerSource(type).innerHTML;
+      if (type === 'user') {
+        ouPickerTree.innerHTML = '';
+      } else {
+        ouPickerTree.innerHTML = pickerSource(type).innerHTML;
+      }
       const selectedTargets = new Set(normalizeOUTargets(editor.textarea.value));
       ouPickerTree.querySelectorAll('input[type="checkbox"]').forEach((input) => {
         input.checked = selectedTargets.has(input.value);
       });
       if (ouPickerSearch) {
         ouPickerSearch.value = '';
-        filterOUTree('');
+        if (type === 'user') {
+          renderUserSearchPlaceholder('输入至少 2 个字符搜索用户');
+        } else {
+          filterOUTree('');
+        }
       }
       ouPickerModal.classList.add('open');
     }
@@ -1270,8 +1289,56 @@
       });
     }
 
+    function renderUserSearchPlaceholder(message) {
+      ouPickerTree.innerHTML = `<div class="target-empty">${message}</div>`;
+    }
+
+    async function searchUsers(query) {
+      const requestID = ++userSearchRequest;
+      renderUserSearchPlaceholder('搜索中...');
+      try {
+        const response = await fetch(`/admin/permissions/users/search?q=${encodeURIComponent(query)}`, { credentials: 'same-origin' });
+        if (!response.ok) throw new Error('search failed');
+        const payload = await response.json();
+        if (requestID !== userSearchRequest) return;
+        const items = Array.isArray(payload.items) ? payload.items : [];
+        if (items.length === 0) {
+          renderUserSearchPlaceholder('未找到匹配的用户');
+          return;
+        }
+        const selectedTargets = new Set(activeOUEditor ? normalizeOUTargets(activeOUEditor.textarea.value) : []);
+        const source = document.getElementById('picker-source-user');
+        source.innerHTML = '';
+        ouPickerTree.innerHTML = '';
+        items.forEach((item) => {
+          const label = item.label || item.value;
+          const value = item.value || '';
+          if (!value) return;
+          const html = `<label class="picker-tree-node" data-label="${label.replace(/"/g, '&quot;')}" data-value="${value.replace(/"/g, '&quot;')}"><input type="checkbox" value="${value.replace(/"/g, '&quot;')}" ${selectedTargets.has(value) ? 'checked' : ''}><span class="tree-dot"></span><span>${label}</span></label>`;
+          source.insertAdjacentHTML('beforeend', html);
+          ouPickerTree.insertAdjacentHTML('beforeend', html);
+          targetLabelMap.user.set(value, label);
+        });
+      } catch (_) {
+        if (requestID !== userSearchRequest) return;
+        renderUserSearchPlaceholder('用户搜索失败，请重试');
+      }
+    }
+
     if (ouPickerSearch) {
-      ouPickerSearch.addEventListener('input', () => filterOUTree(ouPickerSearch.value));
+      ouPickerSearch.addEventListener('input', () => {
+        const query = ouPickerSearch.value;
+        if (!activeOUEditor) return;
+        if (currentPickerType(activeOUEditor) === 'user') {
+          if (query.trim().length < 2) {
+            renderUserSearchPlaceholder('输入至少 2 个字符搜索用户');
+            return;
+          }
+          searchUsers(query.trim());
+          return;
+        }
+        filterOUTree(query);
+      });
     }
 
     if (selectedRow) {

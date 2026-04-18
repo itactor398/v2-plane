@@ -111,6 +111,7 @@ func New(cfgManager *config.Manager, authService *auth.Service, userService *use
 	mux.HandleFunc("/admin/users/restore", s.handleRestore)
 	mux.HandleFunc("/admin/users/delete", s.handleDelete)
 	mux.HandleFunc("/admin/permissions", s.handleAdminPermissions)
+	mux.HandleFunc("/admin/permissions/users/search", s.handlePermissionUserSearch)
 	mux.HandleFunc("/admin/permissions/create", s.handlePermissionCreate)
 	mux.HandleFunc("/admin/permissions/update", s.handlePermissionUpdate)
 	mux.HandleFunc("/admin/permissions/delete", s.handlePermissionDelete)
@@ -806,7 +807,6 @@ func (s *Server) handleAdminPermissions(w http.ResponseWriter, r *http.Request) 
 	}
 	treeNodes := s.permService.Tree(selectedDN)
 	groupOptions := s.permService.GroupOptions()
-	userOptions := s.permService.UserOptions()
 	ouLabels := make(map[string]string, len(treeNodes))
 	tree := make([]treeNodeView, 0, len(treeNodes))
 	for _, node := range treeNodes {
@@ -827,15 +827,7 @@ func (s *Server) handleAdminPermissions(w http.ResponseWriter, r *http.Request) 
 			Value: item.Value,
 		})
 	}
-	userLabels := make(map[string]string, len(userOptions))
-	userTargetOptions := make([]targetOptionView, 0, len(userOptions))
-	for _, item := range userOptions {
-		userLabels[strings.ToLower(strings.TrimSpace(item.Value))] = item.Label
-		userTargetOptions = append(userTargetOptions, targetOptionView{
-			Label: item.Label,
-			Value: item.Value,
-		})
-	}
+	userLabels := s.permService.ResolveUserLabels(collectPermissionUserTargets(s.permService.Rules()))
 	rulesData := s.permService.Rules()
 	rules := make([]ruleView, 0, len(rulesData))
 	for idx, rule := range rulesData {
@@ -861,7 +853,6 @@ func (s *Server) handleAdminPermissions(w http.ResponseWriter, r *http.Request) 
 		"Now":            "now",
 		"Tree":           tree,
 		"GroupOptions":   groupTargetOptions,
-		"UserOptions":    userTargetOptions,
 		"Rules":          rules,
 		"SelectedOUDN":   selectedDN,
 		"SelectedOUName": ouNameFromDN(selectedDN),
@@ -872,6 +863,45 @@ func (s *Server) handleAdminPermissions(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	_ = s.tmpl.ExecuteTemplate(w, "admin_permissions.gohtml", data)
+}
+
+func collectPermissionUserTargets(rules []permissions.Rule) []string {
+	out := make([]string, 0)
+	seen := map[string]struct{}{}
+	for _, rule := range rules {
+		if normalizePermissionMatchType(rule.MatchType) != permissions.MatchTypeUser {
+			continue
+		}
+		for _, target := range rule.Targets {
+			value := strings.ToLower(strings.TrimSpace(target))
+			if value == "" {
+				continue
+			}
+			if _, ok := seen[value]; ok {
+				continue
+			}
+			seen[value] = struct{}{}
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+func (s *Server) handlePermissionUserSearch(w http.ResponseWriter, r *http.Request) {
+	_, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	items := s.permService.SearchUserOptions(query, 20)
+	payload := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		payload = append(payload, map[string]any{
+			"label": item.Label,
+			"value": item.Value,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": payload})
 }
 
 func permissionTargetLabels(matchType string, rawTargets []string, ouLabels, groupLabels, userLabels map[string]string) []string {

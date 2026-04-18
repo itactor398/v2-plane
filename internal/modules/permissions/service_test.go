@@ -102,6 +102,33 @@ func TestReorderChangesRulePriority(t *testing.T) {
 	}
 }
 
+func TestCreateRejectsDuplicateRuleNames(t *testing.T) {
+	service := NewService(storage.NewMemoryStore(), config.AuthConfig{DemoDirectoryEnabled: false})
+	if err := service.Create("重复规则", "用户", "alice@company.com", "允许登录", true); err != nil {
+		t.Fatalf("create first rule: %v", err)
+	}
+	if err := service.Create("重复规则", "用户", "bob@company.com", "拒绝登录", true); err == nil {
+		t.Fatal("expected duplicate rule name to be rejected")
+	}
+}
+
+func TestUpdateRejectsDuplicateRuleNames(t *testing.T) {
+	service := NewService(storage.NewMemoryStore(), config.AuthConfig{DemoDirectoryEnabled: false})
+	if err := service.Create("规则A", "用户", "alice@company.com", "允许登录", true); err != nil {
+		t.Fatalf("create first rule: %v", err)
+	}
+	if err := service.Create("规则B", "用户", "bob@company.com", "拒绝登录", true); err != nil {
+		t.Fatalf("create second rule: %v", err)
+	}
+	rules := service.Rules()
+	if len(rules) != 2 {
+		t.Fatalf("expected 2 rules, got %d", len(rules))
+	}
+	if err := service.Update(rules[1].ID, "规则A", "用户", "bob@company.com", "拒绝登录", true); err == nil {
+		t.Fatal("expected duplicate rule name on update to be rejected")
+	}
+}
+
 func TestBuildDirectoryTreeBuildsOUHierarchy(t *testing.T) {
 	tree := buildDirectoryTree("OU=Employees,DC=company,DC=com", []string{
 		"OU=Employees,DC=company,DC=com",

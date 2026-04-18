@@ -219,6 +219,48 @@ func (s *Service) UserOptions() []TargetOption {
 	return append([]TargetOption(nil), users...)
 }
 
+func (s *Service) SearchUserOptions(query string, limit int) []TargetOption {
+	query = strings.TrimSpace(query)
+	if len([]rune(query)) < 2 {
+		return nil
+	}
+	s.mu.RLock()
+	cfg := s.cfg
+	staticUsers := staticUserOptions(s.rules)
+	s.mu.RUnlock()
+
+	if !shouldUseLDAPTree(cfg) {
+		return filterTargetOptions(staticUsers, query, limit)
+	}
+	items, err := searchLDAPUserOptions(cfg.LDAP, query, limit)
+	if err != nil {
+		return filterTargetOptions(staticUsers, query, limit)
+	}
+	return items
+}
+
+func (s *Service) ResolveUserLabels(values []string) map[string]string {
+	s.mu.RLock()
+	cfg := s.cfg
+	s.mu.RUnlock()
+
+	labels := make(map[string]string, len(values))
+	for _, item := range staticUserOptions(s.rules) {
+		labels[strings.ToLower(strings.TrimSpace(item.Value))] = item.Label
+	}
+	if !shouldUseLDAPTree(cfg) {
+		return labels
+	}
+	resolved, err := resolveLDAPUserLabels(cfg.LDAP, values)
+	if err != nil {
+		return labels
+	}
+	for key, value := range resolved {
+		labels[key] = value
+	}
+	return labels
+}
+
 func (s *Service) RuleByID(id int64) *Rule {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -234,11 +276,15 @@ func (s *Service) RuleByID(id int64) *Rule {
 func (s *Service) Create(name, matchType, matchValue, policy string, enabled bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	name = strings.TrimSpace(name)
 	matchType = normalizeMatchType(matchType)
 	policy = normalizePolicy(policy)
 	targets := splitTargets(matchValue)
-	if strings.TrimSpace(name) == "" || matchType == "" || len(targets) == 0 || policy == "" {
+	if name == "" || matchType == "" || len(targets) == 0 || policy == "" {
 		return fmt.Errorf("规则名称、匹配类型、匹配目标和权限策略不能为空")
+	}
+	if s.ruleNameExistsLocked(0, name) {
+		return fmt.Errorf("规则名称不能重复")
 	}
 	rule := Rule{
 		ID:        s.nextID,
@@ -256,11 +302,15 @@ func (s *Service) Create(name, matchType, matchValue, policy string, enabled boo
 func (s *Service) Update(id int64, name, matchType, matchValue, policy string, enabled bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	name = strings.TrimSpace(name)
 	matchType = normalizeMatchType(matchType)
 	policy = normalizePolicy(policy)
 	targets := splitTargets(matchValue)
-	if strings.TrimSpace(name) == "" || matchType == "" || len(targets) == 0 || policy == "" {
+	if name == "" || matchType == "" || len(targets) == 0 || policy == "" {
 		return fmt.Errorf("规则名称、匹配类型、匹配目标和权限策略不能为空")
+	}
+	if s.ruleNameExistsLocked(id, name) {
+		return fmt.Errorf("规则名称不能重复")
 	}
 	for i := range s.rules {
 		if s.rules[i].ID == id {
@@ -273,6 +323,19 @@ func (s *Service) Update(id int64, name, matchType, matchValue, policy string, e
 		}
 	}
 	return fmt.Errorf("规则不存在")
+}
+
+func (s *Service) ruleNameExistsLocked(excludeID int64, name string) bool {
+	name = strings.ToLower(strings.TrimSpace(name))
+	for _, rule := range s.rules {
+		if excludeID > 0 && rule.ID == excludeID {
+			continue
+		}
+		if strings.ToLower(strings.TrimSpace(rule.Name)) == name {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) Delete(id int64) error {
@@ -840,6 +903,10 @@ func fetchLDAPGroupOptions(conn *ldap.Conn, searchBase string) ([]TargetOption, 
 }
 
 func fetchLDAPUserOptions(conn *ldap.Conn, searchBase string, cfg config.LDAPConfig) ([]TargetOption, error) {
+	return fetchLDAPUserOptionsWithFilter(conn, searchBase, cfg, "(&(objectClass=user)(!(objectClass=computer)))", 0)
+}
+
+func fetchLDAPUserOptionsWithFilter(conn *ldap.Conn, searchBase string, cfg config.LDAPConfig, filter string, limit int) ([]TargetOption, error) {
 	emailField := strings.TrimSpace(cfg.EmailField)
 	if emailField == "" {
 		emailField = "mail"
@@ -856,10 +923,10 @@ func fetchLDAPUserOptions(conn *ldap.Conn, searchBase string, cfg config.LDAPCon
 		searchBase,
 		ldap.ScopeWholeSubtree,
 		ldap.NeverDerefAliases,
-		0,
+		limit,
 		5,
 		false,
-		"(&(objectClass=user)(!(objectClass=computer)))",
+		filter,
 		[]string{emailField, userNameField, loginField, "cn"},
 		nil,
 	)
@@ -897,6 +964,66 @@ func fetchLDAPUserOptions(conn *ldap.Conn, searchBase string, cfg config.LDAPCon
 		out = append(out, TargetOption{Label: label, Value: email})
 	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Label) < strings.ToLower(out[j].Label) })
+	return out, nil
+}
+
+func searchLDAPUserOptions(cfg config.LDAPConfig, query string, limit int) ([]TargetOption, error) {
+	conn, err := dialPermissionsLDAP(cfg)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	if err := conn.Bind(cfg.BindDN, cfg.BindPassword); err != nil {
+		return nil, err
+	}
+	searchBase := treeAnchorDN(strings.TrimSpace(cfg.BaseDN))
+	loginField := strings.TrimSpace(cfg.LoginField)
+	if loginField == "" {
+		loginField = "sAMAccountName"
+	}
+	emailField := strings.TrimSpace(cfg.EmailField)
+	if emailField == "" {
+		emailField = "mail"
+	}
+	userNameField := strings.TrimSpace(cfg.UserNameField)
+	if userNameField == "" {
+		userNameField = "displayName"
+	}
+	escaped := ldap.EscapeFilter(strings.TrimSpace(query))
+	filter := fmt.Sprintf("(&(objectClass=user)(!(objectClass=computer))(|(%s=*%s*)(%s=*%s*)(%s=*%s*)(cn=*%s*)))", loginField, escaped, emailField, escaped, userNameField, escaped, escaped)
+	if limit <= 0 {
+		limit = 20
+	}
+	return fetchLDAPUserOptionsWithFilter(conn, searchBase, cfg, filter, limit)
+}
+
+func resolveLDAPUserLabels(cfg config.LDAPConfig, values []string) (map[string]string, error) {
+	conn, err := dialPermissionsLDAP(cfg)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	if err := conn.Bind(cfg.BindDN, cfg.BindPassword); err != nil {
+		return nil, err
+	}
+	searchBase := treeAnchorDN(strings.TrimSpace(cfg.BaseDN))
+	emailField := strings.TrimSpace(cfg.EmailField)
+	if emailField == "" {
+		emailField = "mail"
+	}
+	out := map[string]string{}
+	for _, value := range values {
+		email := strings.ToLower(strings.TrimSpace(value))
+		if email == "" {
+			continue
+		}
+		filter := fmt.Sprintf("(&(objectClass=user)(!(objectClass=computer))(|(%s=%s)(userPrincipalName=%s)))", emailField, ldap.EscapeFilter(email), ldap.EscapeFilter(email))
+		items, err := fetchLDAPUserOptionsWithFilter(conn, searchBase, cfg, filter, 1)
+		if err != nil || len(items) == 0 {
+			continue
+		}
+		out[email] = items[0].Label
+	}
 	return out, nil
 }
 
@@ -951,5 +1078,20 @@ func staticUserOptions(rules []Rule) []TargetOption {
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Label) < strings.ToLower(out[j].Label) })
+	return out
+}
+
+func filterTargetOptions(items []TargetOption, query string, limit int) []TargetOption {
+	query = strings.ToLower(strings.TrimSpace(query))
+	out := make([]TargetOption, 0, len(items))
+	for _, item := range items {
+		if !strings.Contains(strings.ToLower(item.Label), query) && !strings.Contains(strings.ToLower(item.Value), query) {
+			continue
+		}
+		out = append(out, item)
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
 	return out
 }
