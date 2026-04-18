@@ -52,6 +52,23 @@ type Server struct {
 	auditService *audit.Service
 }
 
+type dashboardRuntimeStatus struct {
+	Title  string
+	Detail string
+	Level  string
+}
+
+type dashboardEvent struct {
+	Title  string
+	Detail string
+	Time   string
+}
+
+type userOnlineSourceSummary struct {
+	Count     int
+	SourceIPs []string
+}
+
 func New(cfgManager *config.Manager, authService *auth.Service, userService *users.Service, permService *permissions.Service, nodeService *nodes.Service, subService *subscriptions.Service, auditService *audit.Service) http.Handler {
 	tmpl := template.Must(template.New("").Funcs(template.FuncMap{
 		"join": strings.Join,
@@ -330,21 +347,23 @@ func (s *Server) handleUser(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusFound)
 		return
 	}
+	onlineSourceSummary := buildUserOnlineSourceSummary(session.Email, s.auditService.RecentOnlineSessions(0), 3)
 	trafficSummary := s.auditService.SummaryForUser(session.Email)
 	_ = s.tmpl.ExecuteTemplate(w, "user.gohtml", map[string]any{
-		"Title":           "用户中心",
-		"Email":           session.Email,
-		"UserName":        session.UserName,
-		"IsAdmin":         session.IsAdmin,
-		"LastLoginAt":     localUser.LastLoginAt.Format("2006-01-02 15:04:05"),
-		"AccessReason":    session.AccessReason,
-		"Subscription":    s.subService.EnsureUser(session.Email, baseURL(r)),
-		"ClientProfiles":  s.subService.ListProfiles(),
-		"TrafficSummary":  trafficSummary,
-		"RecentTraffic":   s.auditService.RecentTrafficByUser(session.Email, 6),
-		"RecentEvents":    s.auditService.RecentLogsForUser(session.Email, 6),
-		"AvailableNodes":  s.nodeService.Enabled(),
-		"OnlineNodeTotal": countOnlineNodes(s.nodeService.Enabled()),
+		"Title":               "用户中心",
+		"Email":               session.Email,
+		"UserName":            session.UserName,
+		"IsAdmin":             session.IsAdmin,
+		"LastLoginAt":         localUser.LastLoginAt.Format("2006-01-02 15:04:05"),
+		"AccessReason":        session.AccessReason,
+		"Subscription":        s.subService.EnsureUser(session.Email, baseURL(r)),
+		"ClientProfiles":      s.subService.ListProfiles(),
+		"TrafficSummary":      trafficSummary,
+		"RecentTraffic":       s.auditService.RecentTrafficByUser(session.Email, 6),
+		"RecentEvents":        s.auditService.RecentLogsForUser(session.Email, 6),
+		"AvailableNodes":      s.nodeService.Enabled(),
+		"OnlineSourceCount":   onlineSourceSummary.Count,
+		"OnlineSourcePreview": strings.Join(onlineSourceSummary.SourceIPs, " / "),
 	})
 }
 
@@ -686,19 +705,23 @@ func (s *Server) handleAdminDashboard(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	cfg := s.cfgManager.Current()
 	total, archived, admins, recentLogins := s.userService.Stats()
 	overview := s.auditService.Overview()
+	enabledNodes := s.nodeService.Enabled()
 	_ = s.tmpl.ExecuteTemplate(w, "admin_dashboard.gohtml", map[string]any{
-		"Title":          "身份控制台",
-		"CurrentAdmin":   session.Email,
-		"SidebarSection": "dashboard",
-		"Now":            "now",
-		"TotalUsers":     total,
-		"ArchivedUsers":  archived,
-		"AdminUsers":     admins,
-		"RecentLogins":   recentLogins,
-		"Overview":       overview,
-		"NodeTraffic":    s.auditService.NodeTraffic(8),
+		"Title":           "身份控制台",
+		"CurrentAdmin":    session.Email,
+		"SidebarSection":  "dashboard",
+		"Now":             time.Now().Format("2006-01-02 15:04:05"),
+		"TotalUsers":      total,
+		"ArchivedUsers":   archived,
+		"AdminUsers":      admins,
+		"RecentLogins":    recentLogins,
+		"Overview":        overview,
+		"NodeTraffic":     s.auditService.NodeTraffic(8),
+		"RuntimeStatuses": buildDashboardRuntimeStatuses(cfg, enabledNodes),
+		"RecentEvents":    buildDashboardEvents(s.auditService.List(), 3),
 	})
 }
 
@@ -1916,6 +1939,137 @@ func settingsSavedNotice(section string) string {
 		return "配置已保存，立即生效"
 	default:
 		return "配置已保存，重启后生效"
+	}
+}
+
+func buildDashboardRuntimeStatuses(cfg config.Config, enabledNodes []nodes.Node) []dashboardRuntimeStatus {
+	statuses := []dashboardRuntimeStatus{
+		{
+			Title:  "LDAP",
+			Detail: "未启用",
+			Level:  "warn",
+		},
+		{
+			Title:  "OIDC / SSO",
+			Detail: "未启用",
+			Level:  "warn",
+		},
+	}
+
+	if cfg.Auth.LDAPEnabled {
+		statuses[0] = dashboardRuntimeStatus{
+			Title:  "LDAP",
+			Detail: "已启用但配置不完整",
+			Level:  "danger",
+		}
+		if cfg.Auth.LDAPActive() {
+			statuses[0] = dashboardRuntimeStatus{
+				Title:  "LDAP",
+				Detail: "已启用并完成配置",
+				Level:  "ok",
+			}
+		}
+	}
+	if cfg.Auth.OIDCEnabled {
+		statuses[1] = dashboardRuntimeStatus{
+			Title:  "OIDC / SSO",
+			Detail: "已启用但配置不完整",
+			Level:  "danger",
+		}
+		if cfg.Auth.OIDCActive() {
+			statuses[1] = dashboardRuntimeStatus{
+				Title:  "OIDC / SSO",
+				Detail: "已启用并完成配置",
+				Level:  "ok",
+			}
+		}
+	}
+
+	dbStatus := dashboardRuntimeStatus{
+		Title:  "数据存储",
+		Detail: "内存模式",
+		Level:  "warn",
+	}
+	if cfg.Database.Enabled {
+		driver := strings.ToLower(strings.TrimSpace(cfg.Database.Driver))
+		switch driver {
+		case "sqlite", "sqlite3", "":
+			dbStatus = dashboardRuntimeStatus{
+				Title:  "数据存储",
+				Detail: "SQLite 已启用",
+				Level:  "ok",
+			}
+		default:
+			dbStatus = dashboardRuntimeStatus{
+				Title:  "数据存储",
+				Detail: fmt.Sprintf("%s 已启用", strings.ToUpper(driver)),
+				Level:  "ok",
+			}
+		}
+	}
+
+	nodeStatus := dashboardRuntimeStatus{
+		Title:  "节点联动",
+		Detail: "暂无已启用节点",
+		Level:  "warn",
+	}
+	if total := len(enabledNodes); total > 0 {
+		online := countOnlineNodes(enabledNodes)
+		level := "danger"
+		if online > 0 {
+			level = "ok"
+		}
+		nodeStatus = dashboardRuntimeStatus{
+			Title:  "节点联动",
+			Detail: fmt.Sprintf("%d / %d 节点在线", online, total),
+			Level:  level,
+		}
+	}
+
+	return append(statuses, dbStatus, nodeStatus)
+}
+
+func buildDashboardEvents(logs []audit.Log, limit int) []dashboardEvent {
+	if limit <= 0 || len(logs) == 0 {
+		return nil
+	}
+	if len(logs) > limit {
+		logs = logs[:limit]
+	}
+	events := make([]dashboardEvent, 0, len(logs))
+	for _, row := range logs {
+		events = append(events, dashboardEvent{
+			Title:  row.EventType,
+			Detail: row.Message,
+			Time:   row.Time,
+		})
+	}
+	return events
+}
+
+func buildUserOnlineSourceSummary(email string, sessions []audit.OnlineSession, previewLimit int) userOnlineSourceSummary {
+	email = strings.ToLower(strings.TrimSpace(email))
+	seen := map[string]struct{}{}
+	preview := make([]string, 0, previewLimit)
+	for _, row := range sessions {
+		if email == "" || !strings.EqualFold(strings.TrimSpace(row.UserEmail), email) {
+			continue
+		}
+		sourceIP := strings.TrimSpace(row.SourceIP)
+		if sourceIP == "" {
+			continue
+		}
+		if _, ok := seen[sourceIP]; ok {
+			continue
+		}
+		seen[sourceIP] = struct{}{}
+		if previewLimit <= 0 || len(preview) < previewLimit {
+			preview = append(preview, sourceIP)
+		}
+	}
+	return userOnlineSourceSummary{
+		Count:     len(seen),
+		SourceIPs: preview,
 	}
 }
 

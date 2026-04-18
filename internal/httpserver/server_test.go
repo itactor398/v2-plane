@@ -121,8 +121,14 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	if userPage.Code != http.StatusOK {
 		t.Fatalf("expected user page 200, got %d", userPage.Code)
 	}
-	assertBodyContains(t, userPage, "订阅中心")
+	assertBodyContains(t, userPage, "获取订阅")
+	assertBodyContains(t, userPage, "点击复制")
 	assertBodyContains(t, userPage, "可用节点")
+	assertBodyContains(t, userPage, "在线数量")
+	assertBodyContains(t, userPage, "在线用户")
+	assertBodyContains(t, userPage, "带宽")
+	assertBodyContains(t, userPage, "入口")
+	assertBodyNotContains(t, userPage, "tab-universal")
 
 	nodesPage := performRequest(t, handler, http.MethodGet, "/admin/nodes", "", []*http.Cookie{adminCookie})
 	if nodesPage.Code != http.StatusOK {
@@ -849,6 +855,44 @@ func TestPermissionsAndNodeFormsExposeNewUIControls(t *testing.T) {
 	assertBodyContains(t, nodesPage, "节点名称<span class=\"required-mark\">*</span>")
 	assertBodyContains(t, nodesPage, "服务器地址<span class=\"required-mark\">*</span>")
 	assertBodyContains(t, nodesPage, "端口<span class=\"required-mark\">*</span>")
+	assertBodyContains(t, nodesPage, "高级参数")
+	assertBodyContains(t, nodesPage, "特殊参数")
+	assertBodyContains(t, nodesPage, "value=\"0\"")
+	assertBodyContains(t, nodesPage, "create-node-uuid")
+
+	usersPage := performRequest(t, env.handler, http.MethodGet, "/admin/users", "", []*http.Cookie{adminCookie})
+	if usersPage.Code != http.StatusOK {
+		t.Fatalf("expected users page 200, got %d", usersPage.Code)
+	}
+	assertBodyNotContains(t, usersPage, "用户详情")
+	assertBodyContains(t, usersPage, "共 ")
+	assertBodyContains(t, usersPage, "当前显示")
+	assertBodyContains(t, usersPage, "第 1 / 1 页")
+	assertBodyContains(t, usersPage, "每页")
+	assertBodyContains(t, usersPage, "跳到")
+	assertBodyContains(t, usersPage, "上一页")
+	assertBodyContains(t, usersPage, "下一页")
+}
+
+func TestAdminDashboardRuntimeStatusReflectsConfig(t *testing.T) {
+	env := newBootstrapSQLiteBackedEnv(t)
+
+	adminLogin := performRequest(t, env.handler, http.MethodPost, "/login/ldap", url.Values{
+		"username": {"admin"},
+		"password": {"admin"},
+	}.Encode(), nil)
+	adminCookie := firstCookie(t, adminLogin)
+
+	dashboardPage := performRequest(t, env.handler, http.MethodGet, "/admin/dashboard", "", []*http.Cookie{adminCookie})
+	if dashboardPage.Code != http.StatusOK {
+		t.Fatalf("expected dashboard page 200, got %d", dashboardPage.Code)
+	}
+	assertBodyContains(t, dashboardPage, "运行状态")
+	assertBodyContains(t, dashboardPage, "LDAP")
+	assertBodyContains(t, dashboardPage, "未启用")
+	assertBodyContains(t, dashboardPage, "OIDC / SSO")
+	assertBodyContains(t, dashboardPage, "SQLite 已启用")
+	assertBodyContains(t, dashboardPage, "暂无已启用节点")
 }
 
 func TestLoginRejectsMissingCSRF(t *testing.T) {

@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+
 	"v2-plane/internal/config"
 	"v2-plane/internal/storage"
 )
@@ -425,7 +427,7 @@ func buildNode(id int64, input Input) (Node, error) {
 		HostHeader:     strings.TrimSpace(input.HostHeader),
 		PublicKey:      strings.TrimSpace(input.PublicKey),
 		ShortID:        strings.TrimSpace(input.ShortID),
-		UUID:           strings.TrimSpace(input.UUID),
+		UUID:           nonEmpty(strings.TrimSpace(input.UUID), uuid.NewString()),
 		Password:       strings.TrimSpace(input.Password),
 		Cipher:         strings.TrimSpace(input.Cipher),
 		AllowInsecure:  input.AllowInsecure,
@@ -433,7 +435,7 @@ func buildNode(id int64, input Input) (Node, error) {
 		Online:         false,
 		OnlineUsers:    0,
 		BandwidthUsed:  "0 GB",
-		BandwidthLimit: nonEmpty(strings.TrimSpace(input.BandwidthLimit), "5 TB"),
+		BandwidthLimit: nonEmpty(strings.TrimSpace(input.BandwidthLimit), "0"),
 		Enabled:        input.Enabled,
 		Tags:           splitTags(input.Tags),
 		Description:    strings.TrimSpace(input.Description),

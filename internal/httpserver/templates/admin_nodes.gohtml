@@ -95,6 +95,7 @@
     .dialog-head h3 { margin:0; font-size:18px; }
     .dialog-body { padding:20px; }
     .form { display:grid; gap:16px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .form.hidden { display:none; }
     .field { display:grid; gap:6px; }
     .field label { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; font-weight:600; }
     .required-mark { color:#b42318; margin-left:4px; font-weight:700; }
@@ -102,6 +103,65 @@
       min-height:42px; padding:0 12px; border:1px solid var(--line); border-radius:12px; background:#fff; color:var(--ink); font-size:14px;
     }
     .field textarea { min-height:100px; padding:12px; resize:vertical; }
+    .field small { color:var(--muted); font-size:12px; line-height:1.6; }
+    .field-inline { display:flex; gap:10px; align-items:center; }
+    .field-inline input { flex:1 1 auto; }
+    .field-inline button {
+      min-height:42px; padding:0 12px; border-radius:12px; border:1px solid var(--line);
+      background:#fff; color:var(--ink); font-size:13px; font-weight:700; cursor:pointer; white-space:nowrap;
+    }
+    .toggle-row {
+      display:flex;
+      flex-wrap:wrap;
+      gap:10px;
+      margin:18px 0 0;
+    }
+    .toggle-chip {
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      min-height:38px;
+      padding:0 14px;
+      border-radius:999px;
+      border:1px solid var(--line);
+      background:#fff;
+      color:var(--ink);
+      font-size:13px;
+      font-weight:700;
+      cursor:pointer;
+    }
+    .toggle-chip.active {
+      background:var(--soft);
+    }
+    .fold-card {
+      margin-top:14px;
+      border:1px solid var(--line);
+      border-radius:18px;
+      background:var(--soft);
+      overflow:hidden;
+    }
+    .fold-card.hidden {
+      display:none;
+    }
+    .fold-head {
+      padding:14px 16px;
+      border-bottom:1px solid var(--line);
+      background:rgba(255,255,255,.72);
+    }
+    .fold-head strong {
+      display:block;
+      font-size:14px;
+    }
+    .fold-head span {
+      display:block;
+      margin-top:6px;
+      color:var(--muted);
+      font-size:12px;
+      line-height:1.6;
+    }
+    .fold-body {
+      padding:16px;
+    }
     .dialog-actions { display:flex; justify-content:flex-end; gap:10px; padding:0 20px 20px; }
     @media (max-width: 1080px) {
       .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
@@ -245,7 +305,7 @@
       <form method="post" action="/admin/nodes/create">
         <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
         <div class="dialog-body">
-          <div class="form">
+          <div class="form" id="create-node-basic-form">
             <div class="field">
               <label>节点名称<span class="required-mark">*</span></label>
               <input type="text" name="name" required>
@@ -264,18 +324,6 @@
               </select>
             </div>
             <div class="field">
-              <label>等级</label>
-              <input type="text" name="class_label">
-            </div>
-            <div class="field">
-              <label>区域</label>
-              <input type="text" name="region">
-            </div>
-            <div class="field">
-              <label>倍率</label>
-              <input type="text" name="traffic_rate" value="1.0">
-            </div>
-            <div class="field">
               <label>服务器地址<span class="required-mark">*</span></label>
               <input type="text" name="host" required>
             </div>
@@ -284,74 +332,10 @@
               <input type="text" name="port" required>
             </div>
             <div class="field">
-              <label>安全层</label>
-              <select name="security">
-                <option value="none">none</option>
-                <option value="tls">tls</option>
-                <option value="reality">reality</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>传输层</label>
-              <select name="transport">
-                <option value="tcp">tcp</option>
-                <option value="ws">ws</option>
-                <option value="grpc">grpc</option>
-                <option value="quic">quic</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>SNI / ServerName</label>
-              <input type="text" name="sni">
-            </div>
-            <div class="field">
-              <label>Path / Service Name</label>
-              <input type="text" name="path">
-            </div>
-            <div class="field">
-              <label>Host Header</label>
-              <input type="text" name="host_header">
-            </div>
-            <div class="field">
-              <label>UUID</label>
-              <input type="text" name="uuid">
-            </div>
-            <div class="field">
-              <label>Password</label>
-              <input type="text" name="password">
-            </div>
-            <div class="field">
-              <label>Cipher</label>
-              <input type="text" name="cipher">
-            </div>
-            <div class="field">
-              <label>Reality Public Key</label>
-              <input type="text" name="public_key">
-            </div>
-            <div class="field">
-              <label>Reality Short ID</label>
-              <input type="text" name="short_id">
-            </div>
-            <div class="field">
-              <label>带宽上限</label>
-              <input type="text" name="bandwidth_limit" value="5 TB">
-            </div>
-            <div class="field">
-              <label>AgentToken</label>
-              <input type="text" value="保存后自动生成 64 位随机 token" readonly>
-            </div>
-            <div class="field">
               <label>状态</label>
               <select name="enabled">
                 <option value="true">启用</option>
                 <option value="false">停用</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>证书校验</label>
-              <select name="allow_insecure">
-                <option value="false">严格校验</option>
-                <option value="true">跳过校验</option>
               </select>
             </div>
             <div class="field" style="grid-column:1 / -1;">
@@ -363,6 +347,110 @@
               <textarea name="description"></textarea>
             </div>
           </div>
+
+          <div class="toggle-row">
+            <button type="button" class="toggle-chip" data-target="create-node-advanced">高级参数</button>
+            <button type="button" class="toggle-chip" data-target="create-node-special">特殊参数</button>
+          </div>
+
+          <section id="create-node-advanced" class="fold-card hidden">
+            <div class="fold-head">
+              <strong>高级参数</strong>
+              <span>安全层、传输层、SNI、Path、Host Header、UUID、密码和 Reality 相关参数。</span>
+            </div>
+            <div class="fold-body">
+              <div class="form">
+                <div class="field">
+                  <label>安全层</label>
+                  <select name="security">
+                    <option value="none">none</option>
+                    <option value="tls">tls</option>
+                    <option value="reality">reality</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>传输层</label>
+                  <select name="transport">
+                    <option value="tcp">tcp</option>
+                    <option value="ws">ws</option>
+                    <option value="grpc">grpc</option>
+                    <option value="quic">quic</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>SNI / ServerName</label>
+                  <input type="text" name="sni">
+                </div>
+                <div class="field">
+                  <label>Path / Service Name</label>
+                  <input type="text" name="path">
+                </div>
+                <div class="field">
+                  <label>Host Header</label>
+                  <input type="text" name="host_header">
+                </div>
+                <div class="field">
+                  <label>UUID</label>
+                  <div class="field-inline">
+                    <input type="text" name="uuid" id="create-node-uuid">
+                    <button type="button" id="regenerate-node-uuid">随机生成</button>
+                  </div>
+                  <small>点击新增节点时会自动生成。</small>
+                </div>
+                <div class="field">
+                  <label>Password</label>
+                  <input type="text" name="password">
+                </div>
+                <div class="field">
+                  <label>Cipher</label>
+                  <input type="text" name="cipher">
+                </div>
+                <div class="field">
+                  <label>Reality Public Key</label>
+                  <input type="text" name="public_key">
+                </div>
+                <div class="field">
+                  <label>Reality Short ID</label>
+                  <input type="text" name="short_id">
+                </div>
+                <div class="field">
+                  <label>证书校验</label>
+                  <select name="allow_insecure">
+                    <option value="false">严格校验</option>
+                    <option value="true">跳过校验</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section id="create-node-special" class="fold-card hidden">
+            <div class="fold-head">
+              <strong>特殊参数</strong>
+              <span>带宽上限、倍率、等级和区域。</span>
+            </div>
+            <div class="fold-body">
+              <div class="form">
+                <div class="field">
+                  <label>带宽上限</label>
+                  <input type="text" name="bandwidth_limit" value="0">
+                  <small>默认 0，表示不限制。</small>
+                </div>
+                <div class="field">
+                  <label>倍率</label>
+                  <input type="text" name="traffic_rate" value="1.0">
+                </div>
+                <div class="field">
+                  <label>等级</label>
+                  <input type="text" name="class_label">
+                </div>
+                <div class="field">
+                  <label>区域</label>
+                  <input type="text" name="region">
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
         <div class="dialog-actions">
           <button type="button" class="close-modal">取消</button>
@@ -382,7 +470,7 @@
         <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
         <input type="hidden" name="node_id" id="edit-node-id">
         <div class="dialog-body">
-          <div class="form">
+          <div class="form" id="edit-node-basic-form">
             <div class="field">
               <label>节点名称<span class="required-mark">*</span></label>
               <input type="text" name="name" id="edit-node-name" required>
@@ -401,18 +489,6 @@
               </select>
             </div>
             <div class="field">
-              <label>等级</label>
-              <input type="text" name="class_label" id="edit-node-class-label">
-            </div>
-            <div class="field">
-              <label>区域</label>
-              <input type="text" name="region" id="edit-node-region">
-            </div>
-            <div class="field">
-              <label>倍率</label>
-              <input type="text" name="traffic_rate" id="edit-node-traffic-rate">
-            </div>
-            <div class="field">
               <label>服务器地址<span class="required-mark">*</span></label>
               <input type="text" name="host" id="edit-node-host" required>
             </div>
@@ -421,74 +497,10 @@
               <input type="text" name="port" id="edit-node-port" required>
             </div>
             <div class="field">
-              <label>安全层</label>
-              <select name="security" id="edit-node-security">
-                <option value="none">none</option>
-                <option value="tls">tls</option>
-                <option value="reality">reality</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>传输层</label>
-              <select name="transport" id="edit-node-transport">
-                <option value="tcp">tcp</option>
-                <option value="ws">ws</option>
-                <option value="grpc">grpc</option>
-                <option value="quic">quic</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>SNI / ServerName</label>
-              <input type="text" name="sni" id="edit-node-sni">
-            </div>
-            <div class="field">
-              <label>Path / Service Name</label>
-              <input type="text" name="path" id="edit-node-path">
-            </div>
-            <div class="field">
-              <label>Host Header</label>
-              <input type="text" name="host_header" id="edit-node-host-header">
-            </div>
-            <div class="field">
-              <label>UUID</label>
-              <input type="text" name="uuid" id="edit-node-uuid">
-            </div>
-            <div class="field">
-              <label>Password</label>
-              <input type="text" name="password" id="edit-node-password">
-            </div>
-            <div class="field">
-              <label>Cipher</label>
-              <input type="text" name="cipher" id="edit-node-cipher">
-            </div>
-            <div class="field">
-              <label>Reality Public Key</label>
-              <input type="text" name="public_key" id="edit-node-public-key">
-            </div>
-            <div class="field">
-              <label>Reality Short ID</label>
-              <input type="text" name="short_id" id="edit-node-short-id">
-            </div>
-            <div class="field">
-              <label>带宽上限</label>
-              <input type="text" name="bandwidth_limit" id="edit-node-bandwidth-limit">
-            </div>
-            <div class="field">
-              <label>AgentToken</label>
-              <input type="text" name="agent_token" id="edit-node-agent-token" readonly>
-            </div>
-            <div class="field">
               <label>状态</label>
               <select name="enabled" id="edit-node-enabled">
                 <option value="true">启用</option>
                 <option value="false">停用</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>证书校验</label>
-              <select name="allow_insecure" id="edit-node-allow-insecure">
-                <option value="false">严格校验</option>
-                <option value="true">跳过校验</option>
               </select>
             </div>
             <div class="field" style="grid-column:1 / -1;">
@@ -500,6 +512,109 @@
               <textarea name="description" id="edit-node-description"></textarea>
             </div>
           </div>
+
+          <div class="toggle-row">
+            <button type="button" class="toggle-chip edit-toggle-chip" data-target="edit-node-advanced">高级参数</button>
+            <button type="button" class="toggle-chip edit-toggle-chip" data-target="edit-node-special">特殊参数</button>
+          </div>
+
+          <section id="edit-node-advanced" class="fold-card hidden">
+            <div class="fold-head">
+              <strong>高级参数</strong>
+              <span>安全层、传输层、SNI、Path、Host Header、UUID、密码和 Reality 相关参数。</span>
+            </div>
+            <div class="fold-body">
+              <div class="form">
+                <div class="field">
+                  <label>安全层</label>
+                  <select name="security" id="edit-node-security">
+                    <option value="none">none</option>
+                    <option value="tls">tls</option>
+                    <option value="reality">reality</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>传输层</label>
+                  <select name="transport" id="edit-node-transport">
+                    <option value="tcp">tcp</option>
+                    <option value="ws">ws</option>
+                    <option value="grpc">grpc</option>
+                    <option value="quic">quic</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>SNI / ServerName</label>
+                  <input type="text" name="sni" id="edit-node-sni">
+                </div>
+                <div class="field">
+                  <label>Path / Service Name</label>
+                  <input type="text" name="path" id="edit-node-path">
+                </div>
+                <div class="field">
+                  <label>Host Header</label>
+                  <input type="text" name="host_header" id="edit-node-host-header">
+                </div>
+                <div class="field">
+                  <label>UUID</label>
+                  <input type="text" name="uuid" id="edit-node-uuid">
+                </div>
+                <div class="field">
+                  <label>Password</label>
+                  <input type="text" name="password" id="edit-node-password">
+                </div>
+                <div class="field">
+                  <label>Cipher</label>
+                  <input type="text" name="cipher" id="edit-node-cipher">
+                </div>
+                <div class="field">
+                  <label>Reality Public Key</label>
+                  <input type="text" name="public_key" id="edit-node-public-key">
+                </div>
+                <div class="field">
+                  <label>Reality Short ID</label>
+                  <input type="text" name="short_id" id="edit-node-short-id">
+                </div>
+                <div class="field">
+                  <label>证书校验</label>
+                  <select name="allow_insecure" id="edit-node-allow-insecure">
+                    <option value="false">严格校验</option>
+                    <option value="true">跳过校验</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section id="edit-node-special" class="fold-card hidden">
+            <div class="fold-head">
+              <strong>特殊参数</strong>
+              <span>带宽上限、倍率、等级、区域和 AgentToken。</span>
+            </div>
+            <div class="fold-body">
+              <div class="form">
+                <div class="field">
+                  <label>带宽上限</label>
+                  <input type="text" name="bandwidth_limit" id="edit-node-bandwidth-limit">
+                </div>
+                <div class="field">
+                  <label>倍率</label>
+                  <input type="text" name="traffic_rate" id="edit-node-traffic-rate">
+                </div>
+                <div class="field">
+                  <label>等级</label>
+                  <input type="text" name="class_label" id="edit-node-class-label">
+                </div>
+                <div class="field">
+                  <label>区域</label>
+                  <input type="text" name="region" id="edit-node-region">
+                </div>
+                <div class="field" style="grid-column:1 / -1;">
+                  <label>AgentToken</label>
+                  <input type="text" name="agent_token" id="edit-node-agent-token" readonly>
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
         <div class="dialog-actions">
           <button type="button" class="close-modal">取消</button>
@@ -513,6 +628,11 @@
     const createModal = document.getElementById('create-node-modal');
     const editModal = document.getElementById('edit-node-modal');
     const openCreate = document.getElementById('open-create-node');
+    const createForm = createModal.querySelector('form');
+    const createUUIDInput = document.getElementById('create-node-uuid');
+    const regenerateUUIDButton = document.getElementById('regenerate-node-uuid');
+    const createToggleButtons = document.querySelectorAll('.toggle-chip:not(.edit-toggle-chip)');
+    const editToggleButtons = document.querySelectorAll('.edit-toggle-chip');
     const editButtons = document.querySelectorAll('.edit-node');
     const closeButtons = document.querySelectorAll('.close-modal');
     const copyButtons = document.querySelectorAll('.copy-token');
@@ -525,13 +645,62 @@
       modal.classList.remove('open');
     }
 
+    function randomUUID() {
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+        return window.crypto.randomUUID();
+      }
+      return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
+        const value = Math.random() * 16 | 0;
+        const next = char === 'x' ? value : (value & 0x3 | 0x8);
+        return next.toString(16);
+      });
+    }
+
+    function prepareCreateForm() {
+      createForm.reset();
+      createUUIDInput.value = randomUUID();
+      createForm.querySelector('input[name="bandwidth_limit"]').value = '0';
+      createForm.querySelector('input[name="traffic_rate"]').value = '1.0';
+      createModal.querySelectorAll('.fold-card').forEach((card) => card.classList.add('hidden'));
+      createToggleButtons.forEach((button) => button.classList.remove('active'));
+    }
+
+    function prepareEditForm() {
+      editModal.querySelectorAll('.fold-card').forEach((card) => card.classList.add('hidden'));
+      editToggleButtons.forEach((button) => button.classList.remove('active'));
+    }
+
     openCreate.addEventListener('click', (event) => {
       event.preventDefault();
+      prepareCreateForm();
       openModal(createModal);
+    });
+
+    regenerateUUIDButton.addEventListener('click', () => {
+      createUUIDInput.value = randomUUID();
+    });
+
+    createToggleButtons.forEach((button) => {
+      button.addEventListener('click', () => {
+        const target = document.getElementById(button.dataset.target);
+        if (!target) return;
+        const hidden = target.classList.toggle('hidden');
+        button.classList.toggle('active', !hidden);
+      });
+    });
+
+    editToggleButtons.forEach((button) => {
+      button.addEventListener('click', () => {
+        const target = document.getElementById(button.dataset.target);
+        if (!target) return;
+        const hidden = target.classList.toggle('hidden');
+        button.classList.toggle('active', !hidden);
+      });
     });
 
     editButtons.forEach((button) => {
       button.addEventListener('click', () => {
+        prepareEditForm();
         document.getElementById('edit-node-id').value = button.dataset.id;
         document.getElementById('edit-node-name').value = button.dataset.name;
         document.getElementById('edit-node-group').value = button.dataset.group;

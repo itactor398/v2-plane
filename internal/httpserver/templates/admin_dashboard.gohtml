@@ -230,12 +230,12 @@
       font-size: 13px;
     }
     .status {
-      display: inline-flex;
-      align-items: center;
+      display: flex;
+      align-items: flex-start;
       gap: 8px;
-      color: var(--muted);
+      color: var(--ink);
       font-size: 13px;
-      padding: 0 20px 20px;
+      padding: 0 20px 16px;
     }
     .dot {
       width: 9px;
@@ -243,6 +243,28 @@
       border-radius: 999px;
       background: #16a34a;
       display: inline-block;
+      margin-top: 5px;
+      flex: 0 0 auto;
+    }
+    .status strong {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 13px;
+    }
+    .status .status-detail {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.6;
+      text-transform: none;
+      letter-spacing: 0;
+      margin: 0;
+    }
+    .status.status-warn .dot {
+      background: #d97706;
+    }
+    .status.status-danger .dot {
+      background: #dc2626;
     }
     .table-wrap {
       overflow-x: auto;
@@ -438,9 +460,15 @@
             <h2>运行状态</h2>
             <span>{{ .Now }}</span>
           </div>
-          <div class="status"><span class="dot"></span> LDAP 正常</div>
-          <div class="status"><span class="dot"></span> OIDC 正常</div>
-          <div class="status"><span class="dot"></span> 同步任务正常</div>
+          {{ range .RuntimeStatuses }}
+          <div class="status status-{{ .Level }}">
+            <span class="dot"></span>
+            <div>
+              <strong>{{ .Title }}</strong>
+              <span class="status-detail">{{ .Detail }}</span>
+            </div>
+          </div>
+          {{ end }}
         </div>
 
         <div class="card">
@@ -449,27 +477,23 @@
             <span>系统</span>
           </div>
           <div class="list">
+            {{ range .RecentEvents }}
             <div class="item">
               <div>
-                <strong>同步完成</strong>
-                <span>目录同步正常结束</span>
+                <strong>{{ .Title }}</strong>
+                <span>{{ .Detail }}</span>
+              </div>
+              <span>{{ .Time }}</span>
+            </div>
+            {{ else }}
+            <div class="item">
+              <div>
+                <strong>暂无事件</strong>
+                <span>当前还没有系统审计事件。</span>
               </div>
               <span>{{ .Now }}</span>
             </div>
-            <div class="item">
-              <div>
-                <strong>用户归档</strong>
-                <span>归档用户后释放邮箱</span>
-              </div>
-              <span>{{ .Now }}</span>
-            </div>
-            <div class="item">
-              <div>
-                <strong>SSO 登录成功</strong>
-                <span>OIDC 回调正常</span>
-              </div>
-              <span>{{ .Now }}</span>
-            </div>
+            {{ end }}
           </div>
         </div>
       </div>

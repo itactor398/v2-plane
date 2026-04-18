@@ -68,6 +68,16 @@
     }
     .stat-label { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.08em; margin-bottom:10px; }
     .stat strong { display:block; font-size:24px; letter-spacing:-.04em; }
+    .stat-note {
+      display:block;
+      margin-top:8px;
+      color:var(--muted);
+      font-size:12px;
+      line-height:1.6;
+      white-space:nowrap;
+      overflow:hidden;
+      text-overflow:ellipsis;
+    }
     .grid {
       display:grid;
       grid-template-columns:1.3fr .9fr;
@@ -90,48 +100,51 @@
     }
     .panel-head h2 { margin:0; font-size:20px; letter-spacing:-.03em; }
     .panel-head p { margin:8px 0 0; color:var(--muted); font-size:14px; }
-    .tabs {
-      display:flex;
-      flex-wrap:wrap;
-      gap:8px;
-      padding:14px 22px 0;
-    }
-    .tab {
-      min-height:34px;
-      padding:0 12px;
-      border-radius:999px;
-      border:1px solid var(--line);
-      background:#fff;
-      color:var(--muted);
-      font-size:13px;
-      font-weight:700;
-      cursor:pointer;
-    }
-    .tab.active { color:var(--ink); background:var(--soft); }
-    .tab-body { display:none; padding:18px 22px 22px; }
-    .tab-body.active { display:block; }
-    .code-list { display:grid; gap:10px; }
-    .code-item {
+    .subscription-list {
       display:grid;
-      gap:8px;
+      gap:10px;
+      padding:18px 22px 0;
+    }
+    .subscription-item {
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:12px;
       padding:12px 14px;
       border-radius:14px;
       background:var(--soft);
       border:1px solid var(--line);
     }
-    .code-item span {
+    .subscription-meta {
+      min-width:0;
+      display:grid;
+      gap:6px;
+    }
+    .subscription-meta span {
       color:var(--muted);
       font-size:12px;
       font-weight:700;
       text-transform:uppercase;
       letter-spacing:.05em;
     }
-    .code-list code {
+    .subscription-meta code {
       display:block;
       color:#13518d;
       font-size:12px;
       word-break:break-all;
       font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+    }
+    .copy-button {
+      flex:0 0 auto;
+      min-height:36px;
+      padding:0 14px;
+      border-radius:10px;
+      border:1px solid var(--line);
+      background:#fff;
+      color:var(--ink);
+      font-size:13px;
+      font-weight:700;
+      cursor:pointer;
     }
     .traffic-summary {
       display:grid;
@@ -297,8 +310,9 @@
         <strong>{{ .LastLoginAt }}</strong>
       </div>
       <div class="stat">
-        <div class="stat-label">在线节点</div>
-        <strong>{{ .OnlineNodeTotal }}</strong>
+        <div class="stat-label">在线数量</div>
+        <strong>{{ .OnlineSourceCount }}</strong>
+        {{ if .OnlineSourcePreview }}<span class="stat-note">{{ .OnlineSourcePreview }}</span>{{ end }}
       </div>
       <div class="stat">
         <div class="stat-label">权限命中</div>
@@ -309,40 +323,36 @@
     <section class="grid">
       <div class="panel">
         <div class="panel-head">
-          <div><h2>订阅中心</h2></div>
+          <div><h2>获取订阅</h2></div>
         </div>
-        <div class="tabs">
-          <button class="tab active" type="button" data-target="tab-universal">通用</button>
-          <button class="tab" type="button" data-target="tab-client">客户端</button>
-        </div>
-        <div id="tab-universal" class="tab-body active">
-          <div class="code-list">
-            <div class="code-item">
-              <span>Universal</span>
+        <div class="subscription-list">
+          <div class="subscription-item">
+            <div class="subscription-meta">
+              <span>通用订阅</span>
               <code>{{ index .Subscription.URLs "universal" }}</code>
             </div>
-            <div class="code-item">
+            <button class="copy-button" type="button" data-copy="{{ index .Subscription.URLs "universal" }}">点击复制</button>
+          </div>
+          <div class="subscription-item">
+            <div class="subscription-meta">
               <span>Clash</span>
               <code>{{ index .Subscription.URLs "clash" }}</code>
             </div>
-            <div class="code-item">
+            <button class="copy-button" type="button" data-copy="{{ index .Subscription.URLs "clash" }}">点击复制</button>
+          </div>
+          <div class="subscription-item">
+            <div class="subscription-meta">
               <span>SingBox</span>
               <code>{{ index .Subscription.URLs "singbox" }}</code>
             </div>
-            <div class="code-item">
+            <button class="copy-button" type="button" data-copy="{{ index .Subscription.URLs "singbox" }}">点击复制</button>
+          </div>
+          <div class="subscription-item">
+            <div class="subscription-meta">
               <span>V2Ray</span>
               <code>{{ index .Subscription.URLs "v2ray" }}</code>
             </div>
-          </div>
-        </div>
-        <div id="tab-client" class="tab-body">
-          <div class="code-list">
-            {{ range .ClientProfiles }}
-            <div class="code-item">
-              <span>{{ .Name }}</span>
-              <code>{{ index $.Subscription.URLs .ClientType }}</code>
-            </div>
-            {{ end }}
+            <button class="copy-button" type="button" data-copy="{{ index .Subscription.URLs "v2ray" }}">点击复制</button>
           </div>
         </div>
 
@@ -455,14 +465,20 @@
   </div>
 
   <script>
-    const tabs = document.querySelectorAll('.tab');
-    const panels = document.querySelectorAll('.tab-body');
-    tabs.forEach((tab) => {
-      tab.addEventListener('click', () => {
-        tabs.forEach((node) => node.classList.remove('active'));
-        panels.forEach((node) => node.classList.remove('active'));
-        tab.classList.add('active');
-        document.getElementById(tab.dataset.target).classList.add('active');
+    document.querySelectorAll('.copy-button').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const value = button.dataset.copy || '';
+        if (!value) return;
+        try {
+          await navigator.clipboard.writeText(value);
+          const original = button.textContent;
+          button.textContent = '已复制';
+          setTimeout(() => {
+            button.textContent = original;
+          }, 1200);
+        } catch (error) {
+          window.prompt('复制失败，请手动复制订阅地址', value);
+        }
       });
     });
   </script>

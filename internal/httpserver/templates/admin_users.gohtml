@@ -82,7 +82,6 @@
     }
     .stat span { display:block; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; margin-bottom:8px; }
     .stat strong { display:block; font-size:26px; letter-spacing:-.04em; }
-    .layout { display:grid; grid-template-columns:1.25fr .85fr; gap:16px; }
     .card { background:var(--panel); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow); overflow:hidden; }
     .card-head { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:18px 20px; border-bottom:1px solid var(--line); }
     .card-head h2 { margin:0; font-size:18px; }
@@ -107,8 +106,6 @@
     }
     th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; background:#fbfcfd; }
     tr:last-child td { border-bottom:0; }
-    tbody tr.selected td { background:#eef2f7; border-bottom-color:#c7d2de; }
-    tbody tr { cursor:pointer; }
     .empty { padding:28px 16px; color:var(--muted); text-align:center; font-size:14px; display:none; }
     .badge { display:inline-flex; align-items:center; padding:6px 10px; border-radius:999px; font-size:12px; font-weight:700; }
     .badge-active { color:var(--ok); background:rgba(4,120,87,.12); }
@@ -126,23 +123,61 @@
     .btn-archive { color:var(--warn); border-color:rgba(181,71,8,.25); background:rgba(181,71,8,.06); }
     .btn-restore { color:var(--ok); border-color:rgba(4,120,87,.25); background:rgba(4,120,87,.06); }
     .btn-delete { color:var(--danger); border-color:rgba(180,35,24,.25); background:rgba(180,35,24,.06); }
-    .detail { padding:20px; display:grid; gap:18px; }
-    .detail-hero {
-      padding:18px; border-radius:18px; background:linear-gradient(135deg, #1f4ab8 0%, #0f5d9e 58%, #0a7c74 100%); color:#fff;
-      box-shadow:0 22px 48px rgba(31,74,184,.18);
+    .pager {
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:14px;
+      padding:14px 20px;
+      border-top:1px solid var(--line);
+      background:#fff;
+      flex-wrap:wrap;
     }
-    .detail-hero h3 { margin:0; font-size:22px; letter-spacing:-.04em; }
-    .detail-hero p { margin:8px 0 0; color:rgba(255,255,255,.82); font-size:13px; line-height:1.6; }
-    .detail-grid { display:grid; gap:12px; }
-    .detail-item {
-      padding:14px 16px; border-radius:16px; border:1px solid var(--line); background:var(--soft);
+    .pager-summary {
+      color:var(--muted);
+      font-size:13px;
+      line-height:1.7;
     }
-    .detail-item span { display:block; color:var(--muted); font-size:12px; margin-bottom:8px; text-transform:uppercase; letter-spacing:.06em; }
-    .detail-item strong { display:block; font-size:15px; line-height:1.6; word-break:break-word; }
-    .detail-actions { display:flex; flex-wrap:wrap; gap:8px; }
+    .pager-controls {
+      display:flex;
+      align-items:center;
+      gap:10px;
+      flex-wrap:wrap;
+    }
+    .pager-controls span {
+      color:var(--muted);
+      font-size:13px;
+    }
+    .pager-controls select,
+    .pager-controls input {
+      min-height:34px;
+      padding:0 10px;
+      border:1px solid var(--line);
+      border-radius:10px;
+      background:#fff;
+      color:var(--ink);
+      font-size:13px;
+    }
+    .pager-controls input {
+      width:68px;
+    }
+    .pager-controls button {
+      min-height:34px;
+      padding:0 12px;
+      border-radius:10px;
+      border:1px solid var(--line);
+      background:#fff;
+      color:var(--ink);
+      font-size:13px;
+      font-weight:700;
+      cursor:pointer;
+    }
+    .pager-controls button:disabled {
+      opacity:.45;
+      cursor:not-allowed;
+    }
     @media (max-width: 1100px) {
       .stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
-      .layout { grid-template-columns:1fr; }
     }
     @media (max-width: 760px) {
       .sidebar { position:static; width:auto; border-right:0; border-bottom:1px solid var(--line); }
@@ -204,8 +239,7 @@
       </div>
     </section>
 
-    <section class="layout">
-      <section class="card">
+    <section class="card">
         <div class="card-head">
           <div>
             <h2>用户管理</h2>
@@ -237,14 +271,6 @@
             <tbody data-scope="current">
               {{ range .CurrentUsers }}
               <tr class="{{ if eq .ID 1001 }}selected{{ end }}"
-                  data-id="{{ .ID }}"
-                  data-email="{{ .Email }}"
-                  data-name="{{ .UserName }}"
-                  data-status="正常"
-                  data-role="{{ if .IsAdmin }}管理员{{ else }}普通用户{{ end }}"
-                  data-providers="{{ range $i, $v := .Providers }}{{ if $i }}, {{ end }}{{ $v }}{{ end }}"
-                  data-last-login="{{ .LastLoginAt }}"
-                  data-actions="archive"
                   data-search="{{ .Email }} {{ .UserName }} {{ range .Providers }}{{ . }} {{ end }}">
                 <td>{{ .ID }}</td>
                 <td>{{ .Email }}</td>
@@ -319,61 +345,25 @@
           </table>
           <div class="empty">没有匹配的归档用户</div>
         </div>
-      </section>
-
-      <aside class="card">
-        <div class="card-head">
-          <div>
-            <h2>用户详情</h2>
-            <p>借鉴 SSPanel-UIM 用户编辑页的账户信息 / 使用限制信息组织方式。</p>
+        <div class="pager">
+          <div class="pager-summary" id="pager-summary">共 {{ len .CurrentUsers }} 条</div>
+          <div class="pager-controls">
+            <span id="pager-range">{{ if gt (len .CurrentUsers) 0 }}当前显示 1 - {{ len .CurrentUsers }} 条{{ else }}当前显示 0 - 0 条{{ end }}</span>
+            <span id="pager-page">第 1 / 1 页</span>
+            <span>每页</span>
+            <select id="pager-per-page">
+              <option value="20">20</option>
+              <option value="50">50</option>
+              <option value="100" selected>100</option>
+              <option value="200">200</option>
+            </select>
+            <span>跳到</span>
+            <input id="pager-jump" type="text" value="1" inputmode="numeric">
+            <button type="button" id="pager-go">跳转</button>
+            <button type="button" id="pager-prev">上一页</button>
+            <button type="button" id="pager-next">下一页</button>
           </div>
         </div>
-        <div class="detail">
-          <section class="detail-hero">
-            <h3 id="detail-name">平台管理员</h3>
-            <p id="detail-email">admin@local</p>
-          </section>
-          <section class="detail-grid">
-            <article class="detail-item">
-              <span>账户状态</span>
-              <strong id="detail-status">正常</strong>
-            </article>
-            <article class="detail-item">
-              <span>账户角色</span>
-              <strong id="detail-role">管理员</strong>
-            </article>
-            <article class="detail-item">
-              <span>认证来源</span>
-              <strong id="detail-providers">local</strong>
-            </article>
-            <article class="detail-item">
-              <span>最近登录</span>
-              <strong id="detail-last-login">-</strong>
-            </article>
-            <article class="detail-item">
-              <span>用户 ID</span>
-              <strong id="detail-id">1001</strong>
-            </article>
-          </section>
-          <section class="detail-actions">
-            <form id="detail-archive-form" method="post" action="/admin/users/archive">
-              <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
-              <input id="detail-archive-id" type="hidden" name="user_id" value="1001">
-              <button class="btn btn-archive" type="submit">归档</button>
-            </form>
-            <form id="detail-restore-form" method="post" action="/admin/users/restore" style="display:none;">
-              <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
-              <input id="detail-restore-id" type="hidden" name="user_id" value="">
-              <button class="btn btn-restore" type="submit">恢复</button>
-            </form>
-            <form id="detail-delete-form" method="post" action="/admin/users/delete" style="display:none;" onsubmit="return confirm('确认彻底删除该用户？此操作不可恢复。');">
-              <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
-              <input id="detail-delete-id" type="hidden" name="user_id" value="">
-              <button class="btn btn-delete" type="submit">硬删</button>
-            </form>
-          </section>
-        </div>
-      </aside>
     </section>
   </main>
 
@@ -381,87 +371,125 @@
     const tabs = document.querySelectorAll('.tab');
     const wraps = document.querySelectorAll('.table-wrap');
     const search = document.getElementById('search');
-    const detail = {
-      id: document.getElementById('detail-id'),
-      email: document.getElementById('detail-email'),
-      name: document.getElementById('detail-name'),
-      status: document.getElementById('detail-status'),
-      role: document.getElementById('detail-role'),
-      providers: document.getElementById('detail-providers'),
-      lastLogin: document.getElementById('detail-last-login'),
-      archiveForm: document.getElementById('detail-archive-form'),
-      archiveId: document.getElementById('detail-archive-id'),
-      restoreForm: document.getElementById('detail-restore-form'),
-      restoreId: document.getElementById('detail-restore-id'),
-      deleteForm: document.getElementById('detail-delete-form'),
-      deleteId: document.getElementById('detail-delete-id'),
-    };
+    const pagerSummary = document.getElementById('pager-summary');
+    const pagerRange = document.getElementById('pager-range');
+    const pagerPage = document.getElementById('pager-page');
+    const pagerPerPage = document.getElementById('pager-per-page');
+    const pagerJump = document.getElementById('pager-jump');
+    const pagerGo = document.getElementById('pager-go');
+    const pagerPrev = document.getElementById('pager-prev');
+    const pagerNext = document.getElementById('pager-next');
+    const pagerState = {};
 
-    function applySearch() {
+    wraps.forEach((wrap) => {
+      pagerState[wrap.id] = {
+        page: 1,
+        perPage: Number(pagerPerPage.value),
+      };
+    });
+
+    function activeWrap() {
+      return document.querySelector('.table-wrap.active');
+    }
+
+    function filteredRows(wrap) {
       const keyword = search.value.trim().toLowerCase();
-      wraps.forEach((wrap) => {
-        const rows = Array.from(wrap.querySelectorAll('tbody tr'));
-        const empty = wrap.querySelector('.empty');
-        let visible = 0;
-        rows.forEach((row) => {
-          const haystack = row.dataset.search.toLowerCase();
-          const show = keyword === '' || haystack.includes(keyword);
-          row.style.display = show ? '' : 'none';
-          if (show) visible++;
-        });
-        empty.style.display = visible === 0 ? 'block' : 'none';
+      return Array.from(wrap.querySelectorAll('tbody tr')).filter((row) => {
+        const haystack = (row.dataset.search || '').toLowerCase();
+        return keyword === '' || haystack.includes(keyword);
       });
     }
 
-    function selectRow(row) {
-      document.querySelectorAll('tbody tr').forEach((node) => node.classList.remove('selected'));
-      row.classList.add('selected');
-      detail.id.textContent = row.dataset.id;
-      detail.email.textContent = row.dataset.email;
-      detail.name.textContent = row.dataset.name;
-      detail.status.textContent = row.dataset.status;
-      detail.role.textContent = row.dataset.role;
-      detail.providers.textContent = row.dataset.providers || '-';
-      detail.lastLogin.textContent = row.dataset.lastLogin;
+    function renderWrap(wrap) {
+      const rows = Array.from(wrap.querySelectorAll('tbody tr'));
+      const matched = filteredRows(wrap);
+      const empty = wrap.querySelector('.empty');
+      const state = pagerState[wrap.id];
+      const total = matched.length;
+      const perPage = Math.max(1, state.perPage);
+      const totalPages = total === 0 ? 1 : Math.ceil(total / perPage);
+      state.page = Math.min(Math.max(1, state.page), totalPages);
+      const startIndex = total === 0 ? 0 : (state.page - 1) * perPage;
+      const endIndex = total === 0 ? 0 : Math.min(startIndex + perPage, total);
+      const pageRows = new Set(matched.slice(startIndex, endIndex));
 
-      detail.archiveId.value = row.dataset.id;
-      detail.restoreId.value = row.dataset.id;
-      detail.deleteId.value = row.dataset.id;
+      rows.forEach((row) => {
+        row.style.display = pageRows.has(row) ? '' : 'none';
+      });
+      empty.style.display = total === 0 ? 'block' : 'none';
 
-      if (row.dataset.actions === 'archive') {
-        detail.archiveForm.style.display = '';
-        detail.restoreForm.style.display = 'none';
-        detail.deleteForm.style.display = 'none';
-      } else {
-        detail.archiveForm.style.display = 'none';
-        detail.restoreForm.style.display = '';
-        detail.deleteForm.style.display = '';
+      if (!wrap.classList.contains('active')) {
+        return;
       }
+
+      pagerSummary.textContent = `共 ${total} 条`;
+      pagerRange.textContent = total === 0 ? '当前显示 0 - 0 条' : `当前显示 ${startIndex + 1} - ${endIndex} 条`;
+      pagerPage.textContent = `第 ${state.page} / ${totalPages} 页`;
+      pagerPerPage.value = String(state.perPage);
+      pagerJump.value = String(state.page);
+      pagerPrev.disabled = state.page <= 1;
+      pagerNext.disabled = state.page >= totalPages;
     }
 
-    search.addEventListener('input', applySearch);
+    function renderAll() {
+      wraps.forEach((wrap) => renderWrap(wrap));
+    }
+
+    search.addEventListener('input', () => {
+      wraps.forEach((wrap) => {
+        pagerState[wrap.id].page = 1;
+      });
+      renderAll();
+    });
+
     tabs.forEach((tab) => {
       tab.addEventListener('click', () => {
         tabs.forEach((node) => node.classList.remove('active'));
         wraps.forEach((node) => node.classList.remove('active'));
         tab.classList.add('active');
         document.getElementById(tab.dataset.target).classList.add('active');
-        applySearch();
-        const firstVisible = document.querySelector(`#${tab.dataset.target} tbody tr:not([style*="display: none"])`) || document.querySelector(`#${tab.dataset.target} tbody tr`);
-        if (firstVisible) {
-          selectRow(firstVisible);
-        }
+        renderAll();
       });
     });
 
-    document.querySelectorAll('tbody tr').forEach((row) => {
-      row.addEventListener('click', () => selectRow(row));
+    pagerPerPage.addEventListener('change', () => {
+      const wrap = activeWrap();
+      if (!wrap) return;
+      pagerState[wrap.id].perPage = Number(pagerPerPage.value) || 100;
+      pagerState[wrap.id].page = 1;
+      renderWrap(wrap);
     });
 
-    const initialRow = document.querySelector('tbody tr.selected') || document.querySelector('#current-users tbody tr');
-    if (initialRow) {
-      selectRow(initialRow);
-    }
+    pagerGo.addEventListener('click', () => {
+      const wrap = activeWrap();
+      if (!wrap) return;
+      const target = Number(pagerJump.value) || 1;
+      pagerState[wrap.id].page = target;
+      renderWrap(wrap);
+    });
+
+    pagerJump.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        pagerGo.click();
+      }
+    });
+
+    pagerPrev.addEventListener('click', () => {
+      const wrap = activeWrap();
+      if (!wrap) return;
+      pagerState[wrap.id].page -= 1;
+      renderWrap(wrap);
+    });
+
+    pagerNext.addEventListener('click', () => {
+      const wrap = activeWrap();
+      if (!wrap) return;
+      pagerState[wrap.id].page += 1;
+      renderWrap(wrap);
+    });
+
+    renderAll();
   </script>
 </body>
 </html>
