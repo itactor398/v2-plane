@@ -85,6 +85,7 @@
     .card { background:var(--panel); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow); overflow:hidden; }
     .card-head { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:18px 20px; border-bottom:1px solid var(--line); }
     .card-head h2 { margin:0; font-size:18px; }
+    .card-head p { margin:6px 0 0; color:var(--muted); font-size:13px; }
     .toolbar {
       display:flex; justify-content:space-between; align-items:center; gap:14px; padding:16px 20px; border-bottom:1px solid var(--line); background:#fff;
     }
@@ -226,7 +227,7 @@
       </div>
       <div class="stat">
         <span>当前用户</span>
-        <strong>{{ .ActiveCount }}</strong>
+        <strong>{{ len .CurrentUsers }}</strong>
       </div>
       <div class="stat">
         <span>归档用户</span>
@@ -234,7 +235,7 @@
       </div>
       <div class="stat">
         <span>管理员数量</span>
-        <strong>{{ .AdminCount }}</strong>
+        <strong>{{ countAdmins .CurrentUsers }}</strong>
       </div>
     </section>
 
@@ -243,26 +244,14 @@
           <div><h2>用户管理</h2></div>
         </div>
         <div class="toolbar">
-          <form method="get" action="/admin/users" style="display:flex; gap:12px; align-items:center; flex-wrap:wrap; width:100%;">
-            <input class="search" type="text" name="q" value="{{ .SearchQuery }}" placeholder="搜索邮箱、用户名或来源">
-            <select class="search" style="width:160px;" name="role">
-              <option value="all" {{ if eq .ActiveRole "all" }}selected{{ end }}>全部角色</option>
-              <option value="admin" {{ if eq .ActiveRole "admin" }}selected{{ end }}>管理员</option>
-              <option value="member" {{ if eq .ActiveRole "member" }}selected{{ end }}>普通用户</option>
-            </select>
-            <input type="hidden" name="status" value="{{ .ActiveStatus }}">
-            <input type="hidden" name="page_size" value="{{ .Pagination.PageSize }}">
-            <button class="btn" type="submit">筛选</button>
-            <a class="btn" href="/admin/users">重置</a>
-          </form>
+          <input id="search" class="search" type="text" placeholder="搜索邮箱、用户名或来源">
           <div class="tabs">
-            <a class="tab {{ if eq .ActiveStatus "current" }}active{{ end }}" href="{{ .StatusCurrentURL }}">当前用户</a>
-            <a class="tab {{ if eq .ActiveStatus "archived" }}active{{ end }}" href="{{ .StatusArchivedURL }}">归档用户</a>
-            <a class="tab {{ if eq .ActiveStatus "all" }}active{{ end }}" href="{{ .StatusAllURL }}">全部用户</a>
+            <button class="tab active" type="button" data-target="current-users">当前用户</button>
+            <button class="tab" type="button" data-target="archived-users">归档用户</button>
           </div>
         </div>
 
-        <div id="users" class="table-wrap active">
+        <div id="current-users" class="table-wrap active">
           <table>
             <thead>
               <tr>
@@ -276,19 +265,65 @@
                 <th>操作</th>
               </tr>
             </thead>
-            <tbody>
-              {{ range .Users }}
-              <tr class="{{ if eq .ID 1001 }}selected{{ end }}">
+            <tbody data-scope="current">
+              {{ range .CurrentUsers }}
+              <tr class="{{ if eq .ID 1001 }}selected{{ end }}"
+                  data-search="{{ .Email }} {{ .UserName }} {{ range .Providers }}{{ . }} {{ end }}">
                 <td>{{ .ID }}</td>
                 <td>{{ .Email }}</td>
                 <td>{{ .UserName }}</td>
-                <td>{{ if eq .Status "archived" }}<span class="badge badge-archived">已归档</span>{{ else }}<span class="badge badge-active">正常</span>{{ end }}</td>
+                <td><span class="badge badge-active">正常</span></td>
                 <td><div class="provider-list">{{ range .Providers }}<span class="provider">{{ . }}</span>{{ end }}</div></td>
                 <td>{{ if .IsAdmin }}<span class="badge role-badge">管理员</span>{{ else }}-{{ end }}</td>
                 <td>{{ .LastLoginAt }}</td>
                 <td>
                   <div class="row-actions">
-                    {{ if eq .Status "archived" }}
+                    <form method="post" action="/admin/users/archive">
+                      <input type="hidden" name="csrf_token" value="{{ $.CSRFToken }}">
+                      <input type="hidden" name="user_id" value="{{ .ID }}">
+                      <button class="btn btn-archive" type="submit">归档</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+              {{ end }}
+            </tbody>
+          </table>
+          <div class="empty">没有匹配的当前用户</div>
+        </div>
+
+        <div id="archived-users" class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>邮箱</th>
+                <th>用户名</th>
+                <th>状态</th>
+                <th>来源</th>
+                <th>最近登录</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody data-scope="archived">
+              {{ range .ArchivedUsers }}
+              <tr data-id="{{ .ID }}"
+                  data-email="{{ .Email }}"
+                  data-name="{{ .UserName }}"
+                  data-status="已归档"
+                  data-role="普通用户"
+                  data-providers="{{ range $i, $v := .Providers }}{{ if $i }}, {{ end }}{{ $v }}{{ end }}"
+                  data-last-login="{{ .LastLoginAt }}"
+                  data-actions="restore-delete"
+                  data-search="{{ .Email }} {{ .UserName }} {{ range .Providers }}{{ . }} {{ end }}">
+                <td>{{ .ID }}</td>
+                <td>{{ .Email }}</td>
+                <td>{{ .UserName }}</td>
+                <td><span class="badge badge-archived">已归档</span></td>
+                <td><div class="provider-list">{{ range .Providers }}<span class="provider">{{ . }}</span>{{ end }}</div></td>
+                <td>{{ .LastLoginAt }}</td>
+                <td>
+                  <div class="row-actions">
                     <form method="post" action="/admin/users/restore">
                       <input type="hidden" name="csrf_token" value="{{ $.CSRFToken }}">
                       <input type="hidden" name="user_id" value="{{ .ID }}">
@@ -299,52 +334,159 @@
                       <input type="hidden" name="user_id" value="{{ .ID }}">
                       <button class="btn btn-delete" type="submit">硬删</button>
                     </form>
-                    {{ else }}
-                    <form method="post" action="/admin/users/archive">
-                      <input type="hidden" name="csrf_token" value="{{ $.CSRFToken }}">
-                      <input type="hidden" name="user_id" value="{{ .ID }}">
-                      <button class="btn btn-archive" type="submit">归档</button>
-                    </form>
-                    {{ end }}
                   </div>
                 </td>
               </tr>
               {{ end }}
             </tbody>
           </table>
-          {{ if eq .Pagination.Total 0 }}
-          <div class="empty" style="display:block;">没有匹配的用户</div>
-          {{ end }}
+          <div class="empty">没有匹配的归档用户</div>
         </div>
         <div class="pager">
-          <div class="pager-summary">共 {{ .Pagination.Total }} 条{{ if gt .Pagination.Total 0 }}，当前显示 {{ .Pagination.Start }} - {{ .Pagination.End }} 条{{ end }}</div>
+          <div class="pager-summary" id="pager-summary">共 {{ len .CurrentUsers }} 条</div>
           <div class="pager-controls">
-            <form method="get" action="/admin/users" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-              <input type="hidden" name="q" value="{{ .SearchQuery }}">
-              <input type="hidden" name="status" value="{{ .ActiveStatus }}">
-              <input type="hidden" name="role" value="{{ .ActiveRole }}">
-              <span>每页</span>
-              <select name="page_size" onchange="this.form.submit()">
-                {{ range .PageSizeOptions }}
-                <option value="{{ . }}" {{ if eq $.Pagination.PageSize . }}selected{{ end }}>{{ . }}</option>
-                {{ end }}
-              </select>
-            </form>
-            <span>第 {{ .Pagination.Page }} / {{ .Pagination.TotalPages }} 页</span>
-            <form method="get" action="/admin/users" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-              <input type="hidden" name="q" value="{{ .SearchQuery }}">
-              <input type="hidden" name="status" value="{{ .ActiveStatus }}">
-              <input type="hidden" name="role" value="{{ .ActiveRole }}">
-              <input type="hidden" name="page_size" value="{{ .Pagination.PageSize }}">
-              <span>跳到</span>
-              <input type="text" name="page" value="{{ .Pagination.Page }}" inputmode="numeric" style="width:68px; min-height:34px; padding:0 10px; border:1px solid var(--line); border-radius:10px;">
-              <button class="btn" type="submit">跳转</button>
-            </form>
-            <a class="btn" {{ if .Pagination.HasPrev }}href="{{ .Pagination.PrevURL }}"{{ else }}style="pointer-events:none;opacity:.45;"{{ end }}>上一页</a>
-            <a class="btn" {{ if .Pagination.HasNext }}href="{{ .Pagination.NextURL }}"{{ else }}style="pointer-events:none;opacity:.45;"{{ end }}>下一页</a>
+            <span id="pager-range">{{ if gt (len .CurrentUsers) 0 }}当前显示 1 - {{ len .CurrentUsers }} 条{{ else }}当前显示 0 - 0 条{{ end }}</span>
+            <span id="pager-page">第 1 / 1 页</span>
+            <span>每页</span>
+            <select id="pager-per-page">
+              <option value="20">20</option>
+              <option value="50">50</option>
+              <option value="100" selected>100</option>
+              <option value="200">200</option>
+            </select>
+            <span>跳到</span>
+            <input id="pager-jump" type="text" value="1" inputmode="numeric">
+            <button type="button" id="pager-go">跳转</button>
+            <button type="button" id="pager-prev">上一页</button>
+            <button type="button" id="pager-next">下一页</button>
           </div>
         </div>
     </section>
   </main>
+
+  <script>
+    const tabs = document.querySelectorAll('.tab');
+    const wraps = document.querySelectorAll('.table-wrap');
+    const search = document.getElementById('search');
+    const pagerSummary = document.getElementById('pager-summary');
+    const pagerRange = document.getElementById('pager-range');
+    const pagerPage = document.getElementById('pager-page');
+    const pagerPerPage = document.getElementById('pager-per-page');
+    const pagerJump = document.getElementById('pager-jump');
+    const pagerGo = document.getElementById('pager-go');
+    const pagerPrev = document.getElementById('pager-prev');
+    const pagerNext = document.getElementById('pager-next');
+    const pagerState = {};
+
+    wraps.forEach((wrap) => {
+      pagerState[wrap.id] = {
+        page: 1,
+        perPage: Number(pagerPerPage.value),
+      };
+    });
+
+    function activeWrap() {
+      return document.querySelector('.table-wrap.active');
+    }
+
+    function filteredRows(wrap) {
+      const keyword = search.value.trim().toLowerCase();
+      return Array.from(wrap.querySelectorAll('tbody tr')).filter((row) => {
+        const haystack = (row.dataset.search || '').toLowerCase();
+        return keyword === '' || haystack.includes(keyword);
+      });
+    }
+
+    function renderWrap(wrap) {
+      const rows = Array.from(wrap.querySelectorAll('tbody tr'));
+      const matched = filteredRows(wrap);
+      const empty = wrap.querySelector('.empty');
+      const state = pagerState[wrap.id];
+      const total = matched.length;
+      const perPage = Math.max(1, state.perPage);
+      const totalPages = total === 0 ? 1 : Math.ceil(total / perPage);
+      state.page = Math.min(Math.max(1, state.page), totalPages);
+      const startIndex = total === 0 ? 0 : (state.page - 1) * perPage;
+      const endIndex = total === 0 ? 0 : Math.min(startIndex + perPage, total);
+      const pageRows = new Set(matched.slice(startIndex, endIndex));
+
+      rows.forEach((row) => {
+        row.style.display = pageRows.has(row) ? '' : 'none';
+      });
+      empty.style.display = total === 0 ? 'block' : 'none';
+
+      if (!wrap.classList.contains('active')) {
+        return;
+      }
+
+      pagerSummary.textContent = `共 ${total} 条`;
+      pagerRange.textContent = total === 0 ? '当前显示 0 - 0 条' : `当前显示 ${startIndex + 1} - ${endIndex} 条`;
+      pagerPage.textContent = `第 ${state.page} / ${totalPages} 页`;
+      pagerPerPage.value = String(state.perPage);
+      pagerJump.value = String(state.page);
+      pagerPrev.disabled = state.page <= 1;
+      pagerNext.disabled = state.page >= totalPages;
+    }
+
+    function renderAll() {
+      wraps.forEach((wrap) => renderWrap(wrap));
+    }
+
+    search.addEventListener('input', () => {
+      wraps.forEach((wrap) => {
+        pagerState[wrap.id].page = 1;
+      });
+      renderAll();
+    });
+
+    tabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        tabs.forEach((node) => node.classList.remove('active'));
+        wraps.forEach((node) => node.classList.remove('active'));
+        tab.classList.add('active');
+        document.getElementById(tab.dataset.target).classList.add('active');
+        renderAll();
+      });
+    });
+
+    pagerPerPage.addEventListener('change', () => {
+      const wrap = activeWrap();
+      if (!wrap) return;
+      pagerState[wrap.id].perPage = Number(pagerPerPage.value) || 100;
+      pagerState[wrap.id].page = 1;
+      renderWrap(wrap);
+    });
+
+    pagerGo.addEventListener('click', () => {
+      const wrap = activeWrap();
+      if (!wrap) return;
+      const target = Number(pagerJump.value) || 1;
+      pagerState[wrap.id].page = target;
+      renderWrap(wrap);
+    });
+
+    pagerJump.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        pagerGo.click();
+      }
+    });
+
+    pagerPrev.addEventListener('click', () => {
+      const wrap = activeWrap();
+      if (!wrap) return;
+      pagerState[wrap.id].page -= 1;
+      renderWrap(wrap);
+    });
+
+    pagerNext.addEventListener('click', () => {
+      const wrap = activeWrap();
+      if (!wrap) return;
+      pagerState[wrap.id].page += 1;
+      renderWrap(wrap);
+    });
+
+    renderAll();
+  </script>
 </body>
 </html>

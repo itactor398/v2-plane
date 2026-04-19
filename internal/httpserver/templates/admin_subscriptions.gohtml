@@ -51,6 +51,7 @@
     .card { background:var(--panel); border:1px solid var(--line); border-radius:20px; box-shadow:var(--shadow); overflow:hidden; }
     .card-head { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:18px 20px; border-bottom:1px solid var(--line); }
     .card-head h2 { margin:0; font-size:18px; }
+    .card-head p { margin:6px 0 0; color:var(--muted); font-size:13px; }
     .card-head .primary, .actions button, .dialog-actions button {
       display:inline-flex; align-items:center; justify-content:center; min-height:36px; padding:0 12px; border-radius:10px;
       border:1px solid var(--line); background:#fff; color:var(--ink); font-size:13px; font-weight:700; cursor:pointer; text-decoration:none;
@@ -211,7 +212,10 @@
     <section class="layout">
       <section class="card">
         <div class="card-head">
-          <div><h2>订阅地址规则</h2></div>
+          <div>
+            <h2>订阅地址规则</h2>
+            <p>当前通用订阅地址格式和模板总览。</p>
+          </div>
           <button class="primary" type="button" id="open-create-profile">新增模板</button>
         </div>
         <div class="meta">当前通用订阅地址格式：<span class="token">{{ .SampleAddress }}</span></div>
@@ -219,29 +223,10 @@
 
       <section class="card">
         <div class="card-head">
-          <div><h2>客户端模板</h2></div>
-        </div>
-        <div class="meta">
-          <form method="get" action="/admin/subscriptions" style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
-            <input type="text" name="profile_q" value="{{ .ProfileSearchQuery }}" placeholder="搜索模板名称、说明、规则" style="min-height:40px; padding:0 12px; border:1px solid var(--line); border-radius:12px; min-width:260px;">
-            <select name="profile_type" style="min-height:40px; padding:0 12px; border:1px solid var(--line); border-radius:12px;">
-              <option value="all" {{ if or (eq .ActiveProfileType "") (eq .ActiveProfileType "all") }}selected{{ end }}>全部客户端</option>
-              <option value="clash" {{ if eq .ActiveProfileType "clash" }}selected{{ end }}>clash</option>
-              <option value="singbox" {{ if eq .ActiveProfileType "singbox" }}selected{{ end }}>singbox</option>
-              <option value="v2ray" {{ if eq .ActiveProfileType "v2ray" }}selected{{ end }}>v2ray</option>
-            </select>
-            <select name="profile_enabled" style="min-height:40px; padding:0 12px; border:1px solid var(--line); border-radius:12px;">
-              <option value="all" {{ if eq .ActiveProfileEnabled "all" }}selected{{ end }}>全部状态</option>
-              <option value="true" {{ if eq .ActiveProfileEnabled "true" }}selected{{ end }}>已启用</option>
-              <option value="false" {{ if eq .ActiveProfileEnabled "false" }}selected{{ end }}>已停用</option>
-            </select>
-            <input type="hidden" name="profile_page_size" value="{{ .ProfilePagination.PageSize }}">
-            <input type="hidden" name="user_q" value="{{ .UserSearchQuery }}">
-            <input type="hidden" name="user_page" value="{{ .UserPagination.Page }}">
-            <input type="hidden" name="user_page_size" value="{{ .UserPagination.PageSize }}">
-            <button type="submit">筛选模板</button>
-            <a href="/admin/subscriptions">重置</a>
-          </form>
+          <div>
+            <h2>客户端模板</h2>
+            <p>管理不同客户端的订阅模板和规则包。</p>
+          </div>
         </div>
         <table>
           <thead>
@@ -290,28 +275,6 @@
             {{ end }}
           </tbody>
         </table>
-        <div class="meta" style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; border-top:1px solid var(--line);">
-          <div>模板共 {{ .ProfilePagination.Total }} 条{{ if gt .ProfilePagination.Total 0 }}，当前显示 {{ .ProfilePagination.Start }} - {{ .ProfilePagination.End }} 条{{ end }}</div>
-          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <form method="get" action="/admin/subscriptions" style="display:flex; align-items:center; gap:10px;">
-              <input type="hidden" name="profile_q" value="{{ .ProfileSearchQuery }}">
-              <input type="hidden" name="profile_type" value="{{ .ActiveProfileType }}">
-              <input type="hidden" name="profile_enabled" value="{{ .ActiveProfileEnabled }}">
-              <input type="hidden" name="user_q" value="{{ .UserSearchQuery }}">
-              <input type="hidden" name="user_page" value="{{ .UserPagination.Page }}">
-              <input type="hidden" name="user_page_size" value="{{ .UserPagination.PageSize }}">
-              <span>每页</span>
-              <select name="profile_page_size" onchange="this.form.submit()">
-                {{ range .PageSizeOptions }}
-                <option value="{{ . }}" {{ if eq $.ProfilePagination.PageSize . }}selected{{ end }}>{{ . }}</option>
-                {{ end }}
-              </select>
-            </form>
-            <span>第 {{ .ProfilePagination.Page }} / {{ .ProfilePagination.TotalPages }} 页</span>
-            <a {{ if .ProfilePagination.HasPrev }}href="{{ .ProfilePagination.PrevURL }}"{{ else }}style="pointer-events:none;opacity:.45;"{{ end }}>上一页</a>
-            <a {{ if .ProfilePagination.HasNext }}href="{{ .ProfilePagination.NextURL }}"{{ else }}style="pointer-events:none;opacity:.45;"{{ end }}>下一页</a>
-          </div>
-        </div>
       </section>
 
     </section>
