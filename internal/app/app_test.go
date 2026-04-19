@@ -18,10 +18,79 @@ func TestBootstrapStateStoreCopiesAllPersistedKeysToSQLite(t *testing.T) {
 	dst := newTestSQLiteStore(t)
 
 	expected := map[string]json.RawMessage{
-		"users":         json.RawMessage(`[{"id":1001,"email":"alice@company.com"}]`),
-		"permissions":   json.RawMessage(`[{"id":1,"name":"allow-alice"}]`),
-		"nodes":         json.RawMessage(`[{"id":1,"name":"sh-01"}]`),
-		"subscriptions": json.RawMessage(`{"alice@company.com":{"email":"alice@company.com","token":"token-1"}}`),
+		"users": rawJSON(t, []map[string]any{
+			{
+				"ID":            float64(1001),
+				"Email":         "alice@company.com",
+				"UserName":      "",
+				"Status":        "",
+				"Providers":     []any{},
+				"IsAdmin":       false,
+				"ProxyUUID":     "",
+				"ProxyPassword": "",
+				"ProxyMethod":   "",
+				"LastLoginAt":   "0001-01-01T00:00:00Z",
+			},
+		}),
+		"permissions": rawJSON(t, map[string]any{
+			"rules": []map[string]any{
+				{
+					"ID":        float64(1),
+					"Name":      "allow-alice",
+					"MatchType": "",
+					"Targets":   []any{},
+					"Policy":    "",
+					"Enabled":   false,
+				},
+			},
+		}),
+		"nodes": rawJSON(t, []map[string]any{
+			{
+				"id":              float64(1),
+				"name":            "sh-01",
+				"group":           "",
+				"region":          "",
+				"protocol":        "",
+				"node_type":       "",
+				"class_label":     "",
+				"traffic_rate":    "",
+				"host":            "",
+				"port":            float64(0),
+				"listen_ip":       "",
+				"send_ip":         "",
+				"security":        "",
+				"transport":       "",
+				"sni":             "",
+				"path":            "",
+				"host_header":     "",
+				"public_key":      "",
+				"short_id":        "",
+				"uuid":            "",
+				"password":        "",
+				"cipher":          "",
+				"allow_insecure":  false,
+				"agent_token":     "",
+				"last_check_at":   "",
+				"last_push_at":    "",
+				"online":          false,
+				"online_users":    float64(0),
+				"bandwidth_used":  "",
+				"bandwidth_limit": "",
+				"enabled":         false,
+				"tags":            []any{},
+				"description":     "",
+			},
+		}),
+		"subscriptions": rawJSON(t, map[string]any{
+			"users": map[string]any{
+				"alice@company.com": map[string]any{
+					"email": "alice@company.com",
+					"token": "token-1",
+					"urls":  map[string]any{},
+				},
+			},
+			"profiles": []any{},
+		}),
 	}
 
 	for key, payload := range expected {
@@ -47,8 +116,26 @@ func TestBootstrapStateStoreDoesNotOverwriteExistingDestinationData(t *testing.T
 	src := storage.NewFileStore(t.TempDir())
 	dst := newTestSQLiteStore(t)
 
-	sourcePayload := json.RawMessage(`{"alice@company.com":{"email":"alice@company.com","token":"token-source"}}`)
-	existingPayload := json.RawMessage(`{"bob@company.com":{"email":"bob@company.com","token":"token-existing"}}`)
+	sourcePayload := rawJSON(t, map[string]any{
+		"users": map[string]any{
+			"alice@company.com": map[string]any{
+				"email": "alice@company.com",
+				"token": "token-source",
+				"urls":  map[string]any{},
+			},
+		},
+		"profiles": []any{},
+	})
+	existingPayload := rawJSON(t, map[string]any{
+		"users": map[string]any{
+			"bob@company.com": map[string]any{
+				"email": "bob@company.com",
+				"token": "token-existing",
+				"urls":  map[string]any{},
+			},
+		},
+		"profiles": []any{},
+	})
 
 	if err := src.Save("subscriptions", sourcePayload); err != nil {
 		t.Fatalf("save source payload: %v", err)
@@ -135,4 +222,14 @@ func assertJSONEqual(t *testing.T, key string, want, got json.RawMessage) {
 	if string(wantCanonical) != string(gotCanonical) {
 		t.Fatalf("%s mismatch: want %s, got %s", key, string(wantCanonical), string(gotCanonical))
 	}
+}
+
+func rawJSON(t *testing.T, value any) json.RawMessage {
+	t.Helper()
+
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("marshal raw json: %v", err)
+	}
+	return json.RawMessage(raw)
 }

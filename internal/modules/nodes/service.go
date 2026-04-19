@@ -84,10 +84,11 @@ type Input struct {
 }
 
 type Service struct {
-	mu     sync.RWMutex
-	store  storage.Store
-	nextID int64
-	nodes  []Node
+	mu       sync.RWMutex
+	store    storage.Store
+	nextID   int64
+	nodes    []Node
+	rowStore storage.NodeRowStore
 }
 
 func NewService(store storage.Store, authCfg ...config.AuthConfig) *Service {
@@ -198,11 +199,19 @@ func NewService(store storage.Store, authCfg ...config.AuthConfig) *Service {
 		nextID: nextID,
 		nodes:  nodes,
 	}
+	if rowStore, ok := store.(storage.NodeRowStore); ok {
+		s.rowStore = rowStore
+	}
 	_ = s.load()
 	return s
 }
 
 func (s *Service) List() []Node {
+	if s.rowStore != nil {
+		if nodes, ok := s.listFromRowStore(); ok {
+			return nodes
+		}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := make([]Node, len(s.nodes))
@@ -222,6 +231,11 @@ func (s *Service) Enabled() []Node {
 }
 
 func (s *Service) ByID(id int64) *Node {
+	if s.rowStore != nil {
+		if node, ok := s.byIDFromRowStore(id); ok {
+			return node
+		}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, node := range s.nodes {
@@ -234,6 +248,11 @@ func (s *Service) ByID(id int64) *Node {
 }
 
 func (s *Service) ByAgentToken(token string) *Node {
+	if s.rowStore != nil {
+		if node, ok := s.byAgentTokenFromRowStore(token); ok {
+			return node
+		}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	token = strings.TrimSpace(token)
@@ -247,9 +266,7 @@ func (s *Service) ByAgentToken(token string) *Node {
 }
 
 func (s *Service) Stats() (total, online, enabled, onlineUsers int) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, node := range s.nodes {
+	for _, node := range s.List() {
 		total++
 		if node.Enabled {
 			enabled++
@@ -262,6 +279,67 @@ func (s *Service) Stats() (total, online, enabled, onlineUsers int) {
 	return
 }
 
+func (s *Service) Query(query storage.NodeListQuery) ([]Node, int) {
+	if s.rowStore != nil {
+		items, total, err := s.rowStore.QueryNodes(query)
+		if err == nil {
+			nodes := fromStorageNodes(items)
+			s.mu.Lock()
+			s.nodes = nodes
+			s.mu.Unlock()
+			return nodes, total
+		}
+	}
+
+	items := s.List()
+	filtered := make([]Node, 0, len(items))
+	search := strings.ToLower(strings.TrimSpace(query.Search))
+	protocol := strings.ToLower(strings.TrimSpace(query.Protocol))
+	enabled := strings.ToLower(strings.TrimSpace(query.Enabled))
+	online := strings.ToLower(strings.TrimSpace(query.Online))
+	for _, node := range items {
+		if protocol != "" && protocol != "all" && strings.ToLower(node.Protocol) != protocol {
+			continue
+		}
+		if enabled == "true" || enabled == "enabled" {
+			if !node.Enabled {
+				continue
+			}
+		} else if enabled == "false" || enabled == "disabled" {
+			if node.Enabled {
+				continue
+			}
+		}
+		if online == "true" || online == "online" {
+			if !node.Online {
+				continue
+			}
+		} else if online == "false" || online == "offline" {
+			if node.Online {
+				continue
+			}
+		}
+		if search != "" {
+			haystack := strings.ToLower(strings.TrimSpace(node.Name + " " + node.Host + " " + node.Region + " " + strings.Join(node.Tags, " ") + " " + node.Description))
+			if !strings.Contains(haystack, search) {
+				continue
+			}
+		}
+		filtered = append(filtered, node)
+	}
+	total := len(filtered)
+	page, pageSize := normalizeNodePage(query.Page, query.PageSize)
+	start := (page - 1) * pageSize
+	if start >= total {
+		return nil, total
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	return filtered[start:end], total
+}
+
 func (s *Service) Create(input Input) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -269,6 +347,13 @@ func (s *Service) Create(input Input) error {
 	node, err := buildNode(s.nextID, input)
 	if err != nil {
 		return err
+	}
+	if s.rowStore != nil {
+		if err := s.rowStore.SaveNode(toStorageNode(node)); err == nil {
+			s.nextID++
+			s.upsertCacheLocked(node)
+			return nil
+		}
 	}
 	s.nextID++
 	s.nodes = append(s.nodes, node)
@@ -279,6 +364,11 @@ func (s *Service) Update(id int64, input Input) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if s.rowStore != nil {
+		if err := s.updateRowLocked(id, input); err == nil {
+			return nil
+		}
+	}
 	for i := range s.nodes {
 		if s.nodes[i].ID != id {
 			continue
@@ -302,6 +392,11 @@ func (s *Service) Update(id int64, input Input) error {
 func (s *Service) RegenerateAgentToken(id int64) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.rowStore != nil {
+		if token, err, ok := s.regenerateTokenRowLocked(id); ok {
+			return token, err
+		}
+	}
 	for i := range s.nodes {
 		if s.nodes[i].ID != id {
 			continue
@@ -318,6 +413,11 @@ func (s *Service) RegenerateAgentToken(id int64) (string, error) {
 func (s *Service) Delete(id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.rowStore != nil {
+		if err, ok := s.deleteRowLocked(id); ok {
+			return err
+		}
+	}
 	for i := range s.nodes {
 		if s.nodes[i].ID != id {
 			continue
@@ -329,6 +429,9 @@ func (s *Service) Delete(id int64) error {
 }
 
 func (s *Service) load() error {
+	if s.rowStore != nil {
+		return s.loadFromRowStore()
+	}
 	if s.store == nil {
 		return nil
 	}
@@ -494,6 +597,11 @@ func randomToken(length int) string {
 func (s *Service) UpdateHeartbeat(id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.rowStore != nil {
+		if err, ok := s.updateHeartbeatRowLocked(id); ok {
+			return err
+		}
+	}
 	for i := range s.nodes {
 		if s.nodes[i].ID != id {
 			continue
@@ -508,6 +616,11 @@ func (s *Service) UpdateHeartbeat(id int64) error {
 func (s *Service) UpdateOnline(id int64, onlineUsers int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.rowStore != nil {
+		if err, ok := s.updateOnlineRowLocked(id, onlineUsers); ok {
+			return err
+		}
+	}
 	for i := range s.nodes {
 		if s.nodes[i].ID != id {
 			continue
@@ -523,6 +636,11 @@ func (s *Service) UpdateOnline(id int64, onlineUsers int) error {
 func (s *Service) AddBandwidthUsage(id int64, additional string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.rowStore != nil {
+		if err, ok := s.updateBandwidthRowLocked(id, additional); ok {
+			return err
+		}
+	}
 	for i := range s.nodes {
 		if s.nodes[i].ID != id {
 			continue
@@ -533,4 +651,309 @@ func (s *Service) AddBandwidthUsage(id int64, additional string) error {
 		return s.saveLocked()
 	}
 	return fmt.Errorf("节点不存在")
+}
+
+func normalizeNodePage(page, pageSize int) (int, int) {
+	if page <= 0 {
+		page = 1
+	}
+	switch pageSize {
+	case 10, 20, 50, 100, 200:
+	default:
+		pageSize = 20
+	}
+	return page, pageSize
+}
+
+func (s *Service) loadFromRowStore() error {
+	items, err := s.rowStore.ListNodes()
+	if err != nil {
+		return err
+	}
+	if len(items) == 0 && len(s.nodes) > 0 {
+		for i := range s.nodes {
+			if strings.TrimSpace(s.nodes[i].NodeType) == "" {
+				s.nodes[i].NodeType = "xray"
+			}
+			if strings.TrimSpace(s.nodes[i].AgentToken) == "" {
+				s.nodes[i].AgentToken = randomToken(defaultAgentTokenLength)
+			}
+			if strings.TrimSpace(s.nodes[i].ListenIP) == "" {
+				s.nodes[i].ListenIP = "0.0.0.0"
+			}
+			if strings.TrimSpace(s.nodes[i].SendIP) == "" {
+				s.nodes[i].SendIP = "0.0.0.0"
+			}
+			if err := s.rowStore.SaveNode(toStorageNode(s.nodes[i])); err != nil {
+				return err
+			}
+		}
+		items, err = s.rowStore.ListNodes()
+		if err != nil {
+			return err
+		}
+	}
+	nodes := fromStorageNodes(items)
+	s.nodes = nodes
+	for _, node := range nodes {
+		if node.ID >= s.nextID {
+			s.nextID = node.ID + 1
+		}
+	}
+	return nil
+}
+
+func (s *Service) listFromRowStore() ([]Node, bool) {
+	items, err := s.rowStore.ListNodes()
+	if err != nil {
+		return nil, false
+	}
+	nodes := fromStorageNodes(items)
+	s.mu.Lock()
+	s.nodes = nodes
+	s.mu.Unlock()
+	return nodes, true
+}
+
+func (s *Service) byIDFromRowStore(id int64) (*Node, bool) {
+	item, err := s.rowStore.GetNodeByID(id)
+	if err != nil {
+		if err == storage.ErrNotFound {
+			return nil, true
+		}
+		return nil, false
+	}
+	node := fromStorageNode(*item)
+	s.mu.Lock()
+	s.upsertCacheLocked(node)
+	s.mu.Unlock()
+	return &node, true
+}
+
+func (s *Service) byAgentTokenFromRowStore(token string) (*Node, bool) {
+	item, err := s.rowStore.GetNodeByAgentToken(strings.TrimSpace(token))
+	if err != nil {
+		if err == storage.ErrNotFound {
+			return nil, true
+		}
+		return nil, false
+	}
+	node := fromStorageNode(*item)
+	s.mu.Lock()
+	s.upsertCacheLocked(node)
+	s.mu.Unlock()
+	return &node, true
+}
+
+func (s *Service) updateRowLocked(id int64, input Input) error {
+	item, err := s.rowStore.GetNodeByID(id)
+	if err != nil {
+		if err == storage.ErrNotFound {
+			return fmt.Errorf("节点不存在")
+		}
+		return err
+	}
+	current := fromStorageNode(*item)
+	node, err := buildNode(id, input)
+	if err != nil {
+		return err
+	}
+	node.AgentToken = keepOrDefault(input.AgentToken, current.AgentToken, randomToken(defaultAgentTokenLength))
+	node.Online = current.Online
+	node.OnlineUsers = current.OnlineUsers
+	node.BandwidthUsed = current.BandwidthUsed
+	node.LastCheckAt = current.LastCheckAt
+	node.LastPushAt = current.LastPushAt
+	if err := s.rowStore.SaveNode(toStorageNode(node)); err != nil {
+		return err
+	}
+	s.upsertCacheLocked(node)
+	return nil
+}
+
+func (s *Service) regenerateTokenRowLocked(id int64) (string, error, bool) {
+	item, err := s.rowStore.GetNodeByID(id)
+	if err != nil {
+		if err == storage.ErrNotFound {
+			return "", fmt.Errorf("节点不存在"), true
+		}
+		return "", nil, false
+	}
+	node := fromStorageNode(*item)
+	node.AgentToken = randomToken(defaultAgentTokenLength)
+	if err := s.rowStore.SaveNode(toStorageNode(node)); err != nil {
+		return "", nil, false
+	}
+	s.upsertCacheLocked(node)
+	return node.AgentToken, nil, true
+}
+
+func (s *Service) deleteRowLocked(id int64) (error, bool) {
+	if err := s.rowStore.DeleteNode(id); err != nil {
+		if err == storage.ErrNotFound {
+			return fmt.Errorf("节点不存在"), true
+		}
+		return nil, false
+	}
+	s.removeFromCacheLocked(id)
+	return nil, true
+}
+
+func (s *Service) updateHeartbeatRowLocked(id int64) (error, bool) {
+	checkedAt := time.Now().Format(time.RFC3339)
+	if err := s.rowStore.UpdateNodeHeartbeat(id, checkedAt); err != nil {
+		if err == storage.ErrNotFound {
+			return fmt.Errorf("节点不存在"), true
+		}
+		return nil, false
+	}
+	if node := s.findCacheByIDLocked(id); node != nil {
+		node.LastCheckAt = checkedAt
+		node.Online = true
+	}
+	return nil, true
+}
+
+func (s *Service) updateOnlineRowLocked(id int64, onlineUsers int) (error, bool) {
+	pushedAt := time.Now().Format(time.RFC3339)
+	if err := s.rowStore.UpdateNodeOnline(id, onlineUsers, pushedAt); err != nil {
+		if err == storage.ErrNotFound {
+			return fmt.Errorf("节点不存在"), true
+		}
+		return nil, false
+	}
+	if node := s.findCacheByIDLocked(id); node != nil {
+		node.OnlineUsers = onlineUsers
+		node.LastPushAt = pushedAt
+		node.Online = true
+	}
+	return nil, true
+}
+
+func (s *Service) updateBandwidthRowLocked(id int64, bandwidthUsed string) (error, bool) {
+	pushedAt := time.Now().Format(time.RFC3339)
+	if err := s.rowStore.UpdateNodeBandwidth(id, bandwidthUsed, pushedAt); err != nil {
+		if err == storage.ErrNotFound {
+			return fmt.Errorf("节点不存在"), true
+		}
+		return nil, false
+	}
+	if node := s.findCacheByIDLocked(id); node != nil {
+		node.BandwidthUsed = bandwidthUsed
+		node.LastPushAt = pushedAt
+		node.Online = true
+	}
+	return nil, true
+}
+
+func (s *Service) findCacheByIDLocked(id int64) *Node {
+	for i := range s.nodes {
+		if s.nodes[i].ID == id {
+			return &s.nodes[i]
+		}
+	}
+	return nil
+}
+
+func (s *Service) upsertCacheLocked(node Node) {
+	for i := range s.nodes {
+		if s.nodes[i].ID == node.ID {
+			s.nodes[i] = node
+			return
+		}
+	}
+	s.nodes = append(s.nodes, node)
+}
+
+func (s *Service) removeFromCacheLocked(id int64) {
+	for i := range s.nodes {
+		if s.nodes[i].ID == id {
+			s.nodes = append(s.nodes[:i], s.nodes[i+1:]...)
+			return
+		}
+	}
+}
+
+func toStorageNode(node Node) storage.NodeRecord {
+	return storage.NodeRecord{
+		ID:             node.ID,
+		Name:           node.Name,
+		Group:          node.Group,
+		Region:         node.Region,
+		Protocol:       node.Protocol,
+		NodeType:       node.NodeType,
+		ClassLabel:     node.ClassLabel,
+		TrafficRate:    node.TrafficRate,
+		Host:           node.Host,
+		Port:           node.Port,
+		ListenIP:       node.ListenIP,
+		SendIP:         node.SendIP,
+		Security:       node.Security,
+		Transport:      node.Transport,
+		SNI:            node.SNI,
+		Path:           node.Path,
+		HostHeader:     node.HostHeader,
+		PublicKey:      node.PublicKey,
+		ShortID:        node.ShortID,
+		UUID:           node.UUID,
+		Password:       node.Password,
+		Cipher:         node.Cipher,
+		AllowInsecure:  node.AllowInsecure,
+		AgentToken:     node.AgentToken,
+		LastCheckAt:    node.LastCheckAt,
+		LastPushAt:     node.LastPushAt,
+		Online:         node.Online,
+		OnlineUsers:    node.OnlineUsers,
+		BandwidthUsed:  node.BandwidthUsed,
+		BandwidthLimit: node.BandwidthLimit,
+		Enabled:        node.Enabled,
+		Tags:           append([]string(nil), node.Tags...),
+		Description:    node.Description,
+	}
+}
+
+func fromStorageNodes(items []storage.NodeRecord) []Node {
+	out := make([]Node, 0, len(items))
+	for _, item := range items {
+		out = append(out, fromStorageNode(item))
+	}
+	return out
+}
+
+func fromStorageNode(item storage.NodeRecord) Node {
+	return Node{
+		ID:             item.ID,
+		Name:           item.Name,
+		Group:          item.Group,
+		Region:         item.Region,
+		Protocol:       item.Protocol,
+		NodeType:       item.NodeType,
+		ClassLabel:     item.ClassLabel,
+		TrafficRate:    item.TrafficRate,
+		Host:           item.Host,
+		Port:           item.Port,
+		ListenIP:       item.ListenIP,
+		SendIP:         item.SendIP,
+		Security:       item.Security,
+		Transport:      item.Transport,
+		SNI:            item.SNI,
+		Path:           item.Path,
+		HostHeader:     item.HostHeader,
+		PublicKey:      item.PublicKey,
+		ShortID:        item.ShortID,
+		UUID:           item.UUID,
+		Password:       item.Password,
+		Cipher:         item.Cipher,
+		AllowInsecure:  item.AllowInsecure,
+		AgentToken:     item.AgentToken,
+		LastCheckAt:    item.LastCheckAt,
+		LastPushAt:     item.LastPushAt,
+		Online:         item.Online,
+		OnlineUsers:    item.OnlineUsers,
+		BandwidthUsed:  item.BandwidthUsed,
+		BandwidthLimit: item.BandwidthLimit,
+		Enabled:        item.Enabled,
+		Tags:           append([]string(nil), item.Tags...),
+		Description:    item.Description,
+	}
 }

@@ -599,6 +599,60 @@
       gap: 10px;
       padding-top: 8px;
     }
+    .pager {
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:14px;
+      padding:14px 20px;
+      border-top:1px solid var(--line);
+      background:#fff;
+      flex-wrap:wrap;
+    }
+    .pager-summary {
+      color:var(--muted);
+      font-size:13px;
+      line-height:1.7;
+    }
+    .pager-controls {
+      display:flex;
+      align-items:center;
+      gap:10px;
+      flex-wrap:wrap;
+    }
+    .pager-controls form {
+      display:flex;
+      align-items:center;
+      gap:10px;
+      flex-wrap:wrap;
+    }
+    .pager-controls span {
+      color:var(--muted);
+      font-size:13px;
+    }
+    .pager-controls select {
+      min-height:34px;
+      padding:0 10px;
+      border:1px solid var(--line);
+      border-radius:10px;
+      background:#fff;
+      color:var(--ink);
+      font-size:13px;
+    }
+    .pager-controls a {
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      min-height:34px;
+      padding:0 12px;
+      border-radius:10px;
+      border:1px solid var(--line);
+      background:#fff;
+      color:var(--ink);
+      font-size:13px;
+      font-weight:700;
+      text-decoration:none;
+    }
     @media (max-width: 1100px) {
       .layout {
         grid-template-columns: 1fr;
@@ -696,9 +750,32 @@
               <strong>当前目录树根</strong>
               <span id="selected-ou-dn">{{ .SelectedOUDN }}</span>
             </div>
+            <form method="get" action="/admin/permissions" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+              <input type="hidden" name="dn" value="{{ .SelectedOUDN }}">
+              <input type="text" name="q" value="{{ .SearchQuery }}" placeholder="搜索规则名称或目标" style="min-height:36px; padding:0 12px; border:1px solid var(--line); border-radius:10px; min-width:220px;">
+              <select name="match_type" style="min-height:36px; padding:0 12px; border:1px solid var(--line); border-radius:10px;">
+                <option value="all" {{ if eq .ActiveMatchType "all" }}selected{{ end }}>全部匹配类型</option>
+                <option value="OU" {{ if eq .ActiveMatchType "OU" }}selected{{ end }}>OU</option>
+                <option value="用户组" {{ if eq .ActiveMatchType "用户组" }}selected{{ end }}>用户组</option>
+                <option value="用户" {{ if eq .ActiveMatchType "用户" }}selected{{ end }}>用户</option>
+              </select>
+              <select name="policy" style="min-height:36px; padding:0 12px; border:1px solid var(--line); border-radius:10px;">
+                <option value="all" {{ if eq .ActivePolicy "all" }}selected{{ end }}>全部策略</option>
+                <option value="管理员" {{ if eq .ActivePolicy "管理员" }}selected{{ end }}>管理员</option>
+                <option value="允许登录" {{ if eq .ActivePolicy "允许登录" }}selected{{ end }}>允许登录</option>
+                <option value="拒绝登录" {{ if eq .ActivePolicy "拒绝登录" }}selected{{ end }}>拒绝登录</option>
+              </select>
+              <select name="enabled" style="min-height:36px; padding:0 12px; border:1px solid var(--line); border-radius:10px;">
+                <option value="all" {{ if eq .ActiveEnabled "all" }}selected{{ end }}>全部状态</option>
+                <option value="true" {{ if eq .ActiveEnabled "true" }}selected{{ end }}>已启用</option>
+                <option value="false" {{ if eq .ActiveEnabled "false" }}selected{{ end }}>已停用</option>
+              </select>
+              <input type="hidden" name="page_size" value="{{ .Pagination.PageSize }}">
+              <button class="btn-secondary" type="submit">筛选</button>
+            </form>
           </div>
           <div class="toolbar-right">
-            <button class="btn-secondary" type="button" id="save-order-btn">保存顺序</button>
+            <button class="btn-secondary" type="button" id="save-order-btn" {{ if not .CanReorder }}disabled{{ end }}>保存顺序</button>
             <button class="btn-primary" type="button" data-open="create-rule">添加规则</button>
             <button class="btn" type="button" id="view-btn">查看规则</button>
             <button class="btn" type="button" id="edit-btn">编辑规则</button>
@@ -720,7 +797,7 @@
             </thead>
             <tbody id="rule-table">
               {{ range .Rules }}
-              <tr class="{{ if .Selected }}selected{{ end }}" draggable="true" data-id="{{ .ID }}" data-name="{{ .Name }}" data-match-type="{{ .MatchType }}" data-targets="{{ range $i, $v := .MatchTargets }}{{ if $i }}; {{ end }}{{ $v }}{{ end }}" data-display-targets="{{ range $i, $v := .MatchTargetLabels }}{{ if $i }}; {{ end }}{{ $v }}{{ end }}" data-policy="{{ .Policy }}" data-enabled="{{ if .Enabled }}true{{ else }}false{{ end }}">
+              <tr class="{{ if .Selected }}selected{{ end }}" draggable="{{ if $.CanReorder }}true{{ else }}false{{ end }}" data-id="{{ .ID }}" data-name="{{ .Name }}" data-match-type="{{ .MatchType }}" data-targets="{{ range $i, $v := .MatchTargets }}{{ if $i }}; {{ end }}{{ $v }}{{ end }}" data-display-targets="{{ range $i, $v := .MatchTargetLabels }}{{ if $i }}; {{ end }}{{ $v }}{{ end }}" data-policy="{{ .Policy }}" data-enabled="{{ if .Enabled }}true{{ else }}false{{ end }}">
                 <td class="drag-cell">
                   <span class="order-chip"></span>
                 </td>
@@ -742,6 +819,27 @@
               {{ end }}
             </tbody>
           </table>
+        </div>
+        <div class="pager">
+          <div class="pager-summary sort-note {{ if not .CanReorder }}dirty{{ end }}">{{ if .CanReorder }}可直接拖动当前规则列表调整顺序{{ else }}筛选或分页状态下已禁用排序，请清空筛选并回到单页后再调整顺序{{ end }}</div>
+          <div class="pager-controls">
+            <form method="get" action="/admin/permissions">
+              <input type="hidden" name="dn" value="{{ .SelectedOUDN }}">
+              <input type="hidden" name="q" value="{{ .SearchQuery }}">
+              <input type="hidden" name="match_type" value="{{ .ActiveMatchType }}">
+              <input type="hidden" name="policy" value="{{ .ActivePolicy }}">
+              <input type="hidden" name="enabled" value="{{ .ActiveEnabled }}">
+              <span>每页</span>
+              <select name="page_size" onchange="this.form.submit()">
+                {{ range .PageSizeOptions }}
+                <option value="{{ . }}" {{ if eq $.Pagination.PageSize . }}selected{{ end }}>{{ . }}</option>
+                {{ end }}
+              </select>
+            </form>
+            <span>第 {{ .Pagination.Page }} / {{ .Pagination.TotalPages }} 页</span>
+            <a {{ if .Pagination.HasPrev }}href="{{ .Pagination.PrevURL }}"{{ else }}style="pointer-events:none;opacity:.45;"{{ end }}>上一页</a>
+            <a {{ if .Pagination.HasNext }}href="{{ .Pagination.NextURL }}"{{ else }}style="pointer-events:none;opacity:.45;"{{ end }}>下一页</a>
+          </div>
         </div>
       </section>
     </section>

@@ -59,6 +59,62 @@
       border-radius:10px; border:1px solid var(--line); background:#fff; color:var(--ink); font-size:13px; font-weight:700; text-decoration:none; cursor:pointer;
     }
     .card-head a.primary, .dialog-actions .primary { background:#111827; border-color:#111827; color:#fff; }
+    .table-pager {
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      gap:12px;
+      flex-wrap:wrap;
+      border-top:1px solid var(--line);
+      padding-left:24px;
+      padding-right:24px;
+    }
+    .table-pager-summary {
+      color:var(--muted);
+      font-size:13px;
+      line-height:1.6;
+    }
+    .table-pager-controls {
+      display:flex;
+      align-items:center;
+      gap:8px;
+      flex-wrap:wrap;
+      font-size:13px;
+      color:var(--muted);
+    }
+    .table-pager-controls form {
+      display:flex;
+      align-items:center;
+      gap:8px;
+      flex-wrap:wrap;
+    }
+    .table-pager-controls span {
+      font-size:13px;
+      color:var(--muted);
+    }
+    .table-pager-controls select {
+      min-height:32px;
+      padding:0 10px;
+      border:1px solid var(--line);
+      border-radius:10px;
+      background:#fff;
+      color:var(--ink);
+      font-size:13px;
+    }
+    .table-pager-controls a {
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      min-height:32px;
+      padding:0 10px;
+      border-radius:10px;
+      border:1px solid var(--line);
+      background:#fff;
+      color:var(--ink);
+      font-size:13px;
+      font-weight:600;
+      text-decoration:none;
+    }
     table { width:100%; border-collapse:collapse; }
     th, td { padding:14px 16px; border-bottom:1px solid var(--line); text-align:left; vertical-align:middle; font-size:14px; white-space:nowrap; }
     th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; background:#fbfcfd; }
@@ -220,6 +276,31 @@
         <h2>节点管理</h2>
         <a class="primary" href="#" id="open-create-node">新增节点</a>
       </div>
+      <div class="meta">
+        <form method="get" action="/admin/nodes" style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+          <input type="text" name="q" value="{{ .SearchQuery }}" placeholder="搜索名称、地址、地区、标签" style="min-height:40px; padding:0 12px; border:1px solid var(--line); border-radius:12px; min-width:260px;">
+          <select name="protocol" style="min-height:40px; padding:0 12px; border:1px solid var(--line); border-radius:12px;">
+            <option value="all" {{ if or (eq .ActiveProtocol "") (eq .ActiveProtocol "all") }}selected{{ end }}>全部协议</option>
+            <option value="vmess" {{ if eq .ActiveProtocol "vmess" }}selected{{ end }}>vmess</option>
+            <option value="trojan" {{ if eq .ActiveProtocol "trojan" }}selected{{ end }}>trojan</option>
+            <option value="shadowsocks" {{ if eq .ActiveProtocol "shadowsocks" }}selected{{ end }}>shadowsocks</option>
+            <option value="hysteria2" {{ if eq .ActiveProtocol "hysteria2" }}selected{{ end }}>hysteria2</option>
+          </select>
+          <select name="enabled" style="min-height:40px; padding:0 12px; border:1px solid var(--line); border-radius:12px;">
+            <option value="all" {{ if eq .ActiveEnabled "all" }}selected{{ end }}>全部启用状态</option>
+            <option value="true" {{ if eq .ActiveEnabled "true" }}selected{{ end }}>已启用</option>
+            <option value="false" {{ if eq .ActiveEnabled "false" }}selected{{ end }}>已停用</option>
+          </select>
+          <select name="online" style="min-height:40px; padding:0 12px; border:1px solid var(--line); border-radius:12px;">
+            <option value="all" {{ if eq .ActiveOnline "all" }}selected{{ end }}>全部在线状态</option>
+            <option value="true" {{ if eq .ActiveOnline "true" }}selected{{ end }}>在线</option>
+            <option value="false" {{ if eq .ActiveOnline "false" }}selected{{ end }}>离线</option>
+          </select>
+          <input type="hidden" name="page_size" value="{{ .Pagination.PageSize }}">
+          <button type="submit">筛选</button>
+          <a href="/admin/nodes">重置</a>
+        </form>
+      </div>
       <table>
         <thead>
           <tr>
@@ -293,6 +374,26 @@
           {{ end }}
         </tbody>
       </table>
+      <div class="meta table-pager">
+        <div class="table-pager-summary">共 {{ .Pagination.Total }} 条{{ if gt .Pagination.Total 0 }}，当前显示 {{ .Pagination.Start }} - {{ .Pagination.End }} 条{{ end }}</div>
+        <div class="table-pager-controls">
+          <form method="get" action="/admin/nodes">
+            <input type="hidden" name="q" value="{{ .SearchQuery }}">
+            <input type="hidden" name="protocol" value="{{ .ActiveProtocol }}">
+            <input type="hidden" name="enabled" value="{{ .ActiveEnabled }}">
+            <input type="hidden" name="online" value="{{ .ActiveOnline }}">
+            <span>每页</span>
+            <select name="page_size" onchange="this.form.submit()">
+              {{ range .PageSizeOptions }}
+              <option value="{{ . }}" {{ if eq $.Pagination.PageSize . }}selected{{ end }}>{{ . }}</option>
+              {{ end }}
+            </select>
+          </form>
+          <span>第 {{ .Pagination.Page }} / {{ .Pagination.TotalPages }} 页</span>
+          <a {{ if .Pagination.HasPrev }}href="{{ .Pagination.PrevURL }}"{{ else }}style="pointer-events:none;opacity:.45;"{{ end }}>上一页</a>
+          <a {{ if .Pagination.HasNext }}href="{{ .Pagination.NextURL }}"{{ else }}style="pointer-events:none;opacity:.45;"{{ end }}>下一页</a>
+        </div>
+      </div>
     </section>
   </main>
 

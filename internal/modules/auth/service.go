@@ -48,6 +48,7 @@ type Service struct {
 	mu              sync.RWMutex
 	cfg             config.AuthConfig
 	store           storage.Store
+	rowStore        storage.SessionRowStore
 	sessions        map[string]sessionRecord
 	users           *users.Service
 	permissions     *permissions.Service
@@ -98,6 +99,9 @@ func NewService(cfg config.AuthConfig, store storage.Store, usersService *users.
 		localByEmail:    map[string]localAccount{},
 		directoryByMail: map[string]directoryIdentity{},
 		aliases:         map[string]string{},
+	}
+	if rowStore, ok := store.(storage.SessionRowStore); ok {
+		service.rowStore = rowStore
 	}
 	service.UpdateConfig(cfg)
 	if err := service.loadSessions(); err != nil {
@@ -214,7 +218,7 @@ func (s *Service) IssueSession(w http.ResponseWriter, r *http.Request, session S
 	expiresAt := time.Now().Add(s.sessionDuration)
 
 	s.mu.Lock()
-	s.sessions[token] = sessionRecord{
+	record := sessionRecord{
 		Email:     session.Email,
 		UserName:  session.UserName,
 		Provider:  session.Provider,
@@ -223,7 +227,12 @@ func (s *Service) IssueSession(w http.ResponseWriter, r *http.Request, session S
 		AuthAt:    time.Now(),
 		ExpiresAt: expiresAt,
 	}
-	_ = s.saveSessionsLocked()
+	s.sessions[token] = record
+	if s.rowStore != nil {
+		_ = s.rowStore.SaveAuthSession(toStorageAuthSession(token, record))
+	} else {
+		_ = s.saveSessionsLocked()
+	}
 	s.mu.Unlock()
 
 	http.SetCookie(w, &http.Cookie{
@@ -483,7 +492,14 @@ func (s *Service) sessionToken(r *http.Request) (string, bool) {
 func (s *Service) deleteSession(token string) {
 	s.mu.Lock()
 	delete(s.sessions, token)
-	_ = s.saveSessionsLocked()
+	if s.rowStore != nil {
+		err := s.rowStore.DeleteAuthSession(token)
+		if err != nil && err != storage.ErrNotFound {
+			_ = err
+		}
+	} else {
+		_ = s.saveSessionsLocked()
+	}
 	s.mu.Unlock()
 }
 
@@ -601,6 +617,19 @@ func demoDirectory(enabled bool) (map[string]directoryIdentity, map[string]strin
 }
 
 func (s *Service) loadSessions() error {
+	if s.rowStore != nil {
+		items, err := s.rowStore.ListAuthSessions()
+		if err != nil {
+			return err
+		}
+		s.mu.Lock()
+		s.sessions = map[string]sessionRecord{}
+		for _, item := range items {
+			s.sessions[item.Token] = fromStorageAuthSession(item)
+		}
+		s.mu.Unlock()
+		return s.pruneExpiredSessions()
+	}
 	if s.store == nil {
 		return nil
 	}
@@ -621,14 +650,25 @@ func (s *Service) pruneExpiredSessions() error {
 
 func (s *Service) pruneExpiredSessionsLocked(now time.Time) error {
 	changed := false
+	expired := make([]string, 0)
 	for token, record := range s.sessions {
 		if record.ExpiresAt.IsZero() || !record.ExpiresAt.After(now) {
 			delete(s.sessions, token)
 			changed = true
+			expired = append(expired, token)
 		}
 	}
 	if !changed {
 		return nil
+	}
+	if s.rowStore != nil {
+		var firstErr error
+		for _, token := range expired {
+			if err := s.rowStore.DeleteAuthSession(token); err != nil && err != storage.ErrNotFound && firstErr == nil {
+				firstErr = err
+			}
+		}
+		return firstErr
 	}
 	return s.saveSessionsLocked()
 }
@@ -681,5 +721,35 @@ func (s *Service) markReauthenticated(r *http.Request) error {
 	}
 	record.ReauthAt = time.Now().Add(reauthTTL)
 	s.sessions[token] = record
+	if s.rowStore != nil {
+		return s.rowStore.SaveAuthSession(toStorageAuthSession(token, record))
+	}
 	return s.saveSessionsLocked()
+}
+
+func toStorageAuthSession(token string, record sessionRecord) storage.AuthSessionRecord {
+	return storage.AuthSessionRecord{
+		Token:     token,
+		Email:     record.Email,
+		UserName:  record.UserName,
+		Provider:  record.Provider,
+		OUDN:      record.OUDN,
+		GroupDNs:  append([]string(nil), record.GroupDNs...),
+		AuthAt:    record.AuthAt,
+		ReauthAt:  record.ReauthAt,
+		ExpiresAt: record.ExpiresAt,
+	}
+}
+
+func fromStorageAuthSession(item storage.AuthSessionRecord) sessionRecord {
+	return sessionRecord{
+		Email:     item.Email,
+		UserName:  item.UserName,
+		Provider:  item.Provider,
+		OUDN:      item.OUDN,
+		GroupDNs:  append([]string(nil), item.GroupDNs...),
+		AuthAt:    item.AuthAt,
+		ReauthAt:  item.ReauthAt,
+		ExpiresAt: item.ExpiresAt,
+	}
 }

@@ -45,6 +45,7 @@ type Service struct {
 	nextID      int64
 	users       map[string]UserSubscription
 	profiles    []ClientProfile
+	rowStore    storage.SubscriptionRowStore
 }
 
 type persisted struct {
@@ -84,18 +85,27 @@ func NewService(store storage.Store, userService *users.Service, nodeService *no
 		users:       map[string]UserSubscription{},
 		profiles:    profiles,
 	}
+	if rowStore, ok := store.(storage.SubscriptionRowStore); ok {
+		s.rowStore = rowStore
+	}
 	_ = s.load()
 	return s
 }
 
 func (s *Service) EnsureUser(email, baseURL string) UserSubscription {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if s.rowStore != nil {
+		s.mu.Lock()
+		if sub, ok := s.ensureUserRowLocked(email, baseURL); ok {
+			s.mu.Unlock()
+			return sub
+		}
+		s.mu.Unlock()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	email = strings.ToLower(strings.TrimSpace(email))
 	if existing, ok := s.users[email]; ok {
 		existing.URLs = s.buildURLs(existing.Token, baseURL)
-		s.users[email] = existing
-		_ = s.saveLocked()
 		return existing
 	}
 	sub := UserSubscription{
@@ -108,7 +118,109 @@ func (s *Service) EnsureUser(email, baseURL string) UserSubscription {
 	return sub
 }
 
+func (s *Service) QueryProfiles(query storage.SubscriptionProfileListQuery) ([]ClientProfile, int) {
+	if s.rowStore != nil {
+		items, total, err := s.rowStore.QuerySubscriptionProfiles(query)
+		if err == nil {
+			profiles := fromStorageProfiles(items)
+			s.mu.Lock()
+			s.profiles = profiles
+			s.mu.Unlock()
+			return profiles, total
+		}
+	}
+
+	items := s.ListProfiles()
+	filtered := make([]ClientProfile, 0, len(items))
+	search := strings.ToLower(strings.TrimSpace(query.Search))
+	clientType := strings.ToLower(strings.TrimSpace(query.ClientType))
+	enabled := strings.ToLower(strings.TrimSpace(query.Enabled))
+	for _, profile := range items {
+		if clientType != "" && clientType != "all" && strings.ToLower(profile.ClientType) != clientType {
+			continue
+		}
+		if enabled == "true" || enabled == "enabled" {
+			if !profile.Enabled {
+				continue
+			}
+		} else if enabled == "false" || enabled == "disabled" {
+			if profile.Enabled {
+				continue
+			}
+		}
+		if search != "" {
+			haystack := strings.ToLower(strings.TrimSpace(profile.Name + " " + profile.Description + " " + strings.Join(profile.Rules, " ") + " " + profile.ProxyGroupsRaw + " " + profile.RulesRaw))
+			if !strings.Contains(haystack, search) {
+				continue
+			}
+		}
+		filtered = append(filtered, profile)
+	}
+	total := len(filtered)
+	page, pageSize := normalizeSubscriptionPage(query.Page, query.PageSize)
+	start := (page - 1) * pageSize
+	if start >= total {
+		return nil, total
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	return filtered[start:end], total
+}
+
+func (s *Service) QueryUsers(query storage.SubscriptionUserListQuery, baseURL string) ([]UserSubscription, int) {
+	if s.rowStore != nil {
+		items, total, err := s.rowStore.QuerySubscriptionUsers(query)
+		if err == nil {
+			out := make([]UserSubscription, 0, len(items))
+			cache := make(map[string]UserSubscription, len(items))
+			for _, item := range items {
+				sub := fromStorageSubscriptionUser(item)
+				sub.URLs = s.buildURLs(sub.Token, baseURL)
+				out = append(out, sub)
+				cache[sub.Email] = sub
+			}
+			s.mu.Lock()
+			for key, value := range cache {
+				s.users[key] = value
+			}
+			s.mu.Unlock()
+			return out, total
+		}
+	}
+
+	items := s.ListUserSubscriptions(baseURL)
+	filtered := make([]UserSubscription, 0, len(items))
+	search := strings.ToLower(strings.TrimSpace(query.Search))
+	for _, item := range items {
+		if search != "" {
+			haystack := strings.ToLower(strings.TrimSpace(item.Email + " " + item.Token))
+			if !strings.Contains(haystack, search) {
+				continue
+			}
+		}
+		filtered = append(filtered, item)
+	}
+	total := len(filtered)
+	page, pageSize := normalizeSubscriptionPage(query.Page, query.PageSize)
+	start := (page - 1) * pageSize
+	if start >= total {
+		return nil, total
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	return filtered[start:end], total
+}
+
 func (s *Service) ListProfiles() []ClientProfile {
+	if s.rowStore != nil {
+		if profiles, ok := s.listProfilesFromRowStore(); ok {
+			return profiles
+		}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := make([]ClientProfile, len(s.profiles))
@@ -138,7 +250,7 @@ func (s *Service) CreateProfile(name, clientType, description string, rules []st
 		}
 	}
 
-	s.profiles = append(s.profiles, ClientProfile{
+	profile := ClientProfile{
 		ID:              s.nextID,
 		Name:            name,
 		ClientType:      clientType,
@@ -148,7 +260,15 @@ func (s *Service) CreateProfile(name, clientType, description string, rules []st
 		ProxyGroupsRaw:  proxyGroupsRaw,
 		RulesRaw:        rulesRaw,
 		Description:     description,
-	})
+	}
+	if s.rowStore != nil {
+		if err := s.rowStore.SaveSubscriptionProfile(toStorageProfile(profile)); err == nil {
+			s.nextID++
+			s.upsertProfileCacheLocked(profile)
+			return nil
+		}
+	}
+	s.profiles = append(s.profiles, profile)
 	s.nextID++
 	return s.saveLocked()
 }
@@ -175,6 +295,11 @@ func (s *Service) UpdateProfile(id int64, name, clientType, description string, 
 		}
 	}
 
+	if s.rowStore != nil {
+		if err := s.updateProfileRowLocked(id, name, clientType, description, rules, proxyGroupsRaw, rulesRaw, assignedNodeIDs, enabled); err == nil {
+			return nil
+		}
+	}
 	for i := range s.profiles {
 		if s.profiles[i].ID == id {
 			s.profiles[i].Name = name
@@ -194,6 +319,11 @@ func (s *Service) UpdateProfile(id int64, name, clientType, description string, 
 func (s *Service) DeleteProfile(id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.rowStore != nil {
+		if err, ok := s.deleteProfileRowLocked(id); ok {
+			return err
+		}
+	}
 	for i := range s.profiles {
 		if s.profiles[i].ID == id {
 			s.profiles = append(s.profiles[:i], s.profiles[i+1:]...)
@@ -204,6 +334,11 @@ func (s *Service) DeleteProfile(id int64) error {
 }
 
 func (s *Service) ProfileByID(id int64) *ClientProfile {
+	if s.rowStore != nil {
+		if profile, ok := s.profileByIDFromRowStore(id); ok {
+			return profile
+		}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, profile := range s.profiles {
@@ -216,6 +351,11 @@ func (s *Service) ProfileByID(id int64) *ClientProfile {
 }
 
 func (s *Service) ListUserSubscriptions(baseURL string) []UserSubscription {
+	if s.rowStore != nil {
+		if items, ok := s.listUserSubscriptionsFromRowStore(baseURL); ok {
+			return items
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]UserSubscription, 0, len(s.users))
@@ -229,6 +369,11 @@ func (s *Service) ListUserSubscriptions(baseURL string) []UserSubscription {
 }
 
 func (s *Service) GetByToken(token string) *UserSubscription {
+	if s.rowStore != nil {
+		if sub, ok := s.getByTokenFromRowStore(token); ok {
+			return sub
+		}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, sub := range s.users {
@@ -270,6 +415,9 @@ func (s *Service) RenderProfile(token, clientType string) string {
 }
 
 func (s *Service) load() error {
+	if s.rowStore != nil {
+		return s.loadFromRowStore()
+	}
 	var data persisted
 	if s.store == nil {
 		return nil
@@ -280,13 +428,13 @@ func (s *Service) load() error {
 		}
 		return err
 	}
-	if data.Users != nil {
+	if data.Users == nil {
+		s.users = map[string]UserSubscription{}
+	} else {
 		s.users = data.Users
 	}
 	changed := false
-	if len(data.Profiles) > 0 {
-		s.profiles = data.Profiles
-	}
+	s.profiles = data.Profiles
 	seenIDs := map[int64]struct{}{}
 	var maxID int64
 	for _, profile := range s.profiles {
@@ -329,6 +477,260 @@ func (s *Service) saveLocked() error {
 		Users:    s.users,
 		Profiles: s.profiles,
 	})
+}
+
+func (s *Service) loadFromRowStore() error {
+	profiles, err := s.rowStore.ListSubscriptionProfiles()
+	if err != nil {
+		return err
+	}
+	if len(profiles) == 0 && len(s.profiles) > 0 {
+		for _, profile := range s.profiles {
+			if err := s.rowStore.SaveSubscriptionProfile(toStorageProfile(profile)); err != nil {
+				return err
+			}
+		}
+		profiles, err = s.rowStore.ListSubscriptionProfiles()
+		if err != nil {
+			return err
+		}
+	}
+	users, err := s.rowStore.ListSubscriptionUsers()
+	if err != nil {
+		return err
+	}
+	s.profiles = fromStorageProfiles(profiles)
+	s.users = fromStorageSubscriptionUsers(users)
+	for _, profile := range s.profiles {
+		if profile.ID >= s.nextID {
+			s.nextID = profile.ID + 1
+		}
+	}
+	return nil
+}
+
+func (s *Service) ensureUserRowLocked(email, baseURL string) (UserSubscription, bool) {
+	item, err := s.rowStore.GetSubscriptionUserByEmail(email)
+	switch err {
+	case nil:
+		sub := fromStorageSubscriptionUser(*item)
+		sub.URLs = s.buildURLs(sub.Token, baseURL)
+		s.users[email] = sub
+		return sub, true
+	case storage.ErrNotFound:
+		sub := UserSubscription{
+			Email: email,
+			Token: randomToken(20),
+			URLs:  map[string]string{},
+		}
+		sub.URLs = s.buildURLs(sub.Token, baseURL)
+		if err := s.rowStore.SaveSubscriptionUser(toStorageSubscriptionUser(sub)); err != nil {
+			return UserSubscription{}, false
+		}
+		s.users[email] = sub
+		return sub, true
+	default:
+		return UserSubscription{}, false
+	}
+}
+
+func (s *Service) listProfilesFromRowStore() ([]ClientProfile, bool) {
+	items, err := s.rowStore.ListSubscriptionProfiles()
+	if err != nil {
+		return nil, false
+	}
+	profiles := fromStorageProfiles(items)
+	s.mu.Lock()
+	s.profiles = profiles
+	s.mu.Unlock()
+	return profiles, true
+}
+
+func (s *Service) profileByIDFromRowStore(id int64) (*ClientProfile, bool) {
+	item, err := s.rowStore.GetSubscriptionProfileByID(id)
+	if err != nil {
+		if err == storage.ErrNotFound {
+			return nil, true
+		}
+		return nil, false
+	}
+	profile := fromStorageProfile(*item)
+	s.mu.Lock()
+	s.upsertProfileCacheLocked(profile)
+	s.mu.Unlock()
+	return &profile, true
+}
+
+func (s *Service) listUserSubscriptionsFromRowStore(baseURL string) ([]UserSubscription, bool) {
+	items, err := s.rowStore.ListSubscriptionUsers()
+	if err != nil {
+		return nil, false
+	}
+	out := make([]UserSubscription, 0, len(items))
+	cache := make(map[string]UserSubscription, len(items))
+	for _, item := range items {
+		sub := fromStorageSubscriptionUser(item)
+		sub.URLs = s.buildURLs(sub.Token, baseURL)
+		out = append(out, sub)
+		cache[sub.Email] = sub
+	}
+	s.mu.Lock()
+	s.users = cache
+	s.mu.Unlock()
+	return out, true
+}
+
+func (s *Service) getByTokenFromRowStore(token string) (*UserSubscription, bool) {
+	item, err := s.rowStore.GetSubscriptionUserByToken(strings.TrimSpace(token))
+	if err != nil {
+		if err == storage.ErrNotFound {
+			return nil, true
+		}
+		return nil, false
+	}
+	sub := fromStorageSubscriptionUser(*item)
+	s.mu.Lock()
+	s.users[sub.Email] = sub
+	s.mu.Unlock()
+	return &sub, true
+}
+
+func (s *Service) updateProfileRowLocked(id int64, name, clientType, description string, rules []string, proxyGroupsRaw, rulesRaw string, assignedNodeIDs []int64, enabled bool) error {
+	item, err := s.rowStore.GetSubscriptionProfileByID(id)
+	if err != nil {
+		if err == storage.ErrNotFound {
+			return fmt.Errorf("模板不存在")
+		}
+		return err
+	}
+	profile := fromStorageProfile(*item)
+	profile.Name = name
+	profile.ClientType = clientType
+	profile.Description = description
+	profile.Rules = append([]string(nil), rules...)
+	profile.ProxyGroupsRaw = proxyGroupsRaw
+	profile.RulesRaw = rulesRaw
+	profile.AssignedNodeIDs = append([]int64(nil), assignedNodeIDs...)
+	profile.Enabled = enabled
+	if err := s.rowStore.SaveSubscriptionProfile(toStorageProfile(profile)); err != nil {
+		return err
+	}
+	s.upsertProfileCacheLocked(profile)
+	return nil
+}
+
+func (s *Service) deleteProfileRowLocked(id int64) (error, bool) {
+	if err := s.rowStore.DeleteSubscriptionProfile(id); err != nil {
+		if err == storage.ErrNotFound {
+			return fmt.Errorf("模板不存在"), true
+		}
+		return nil, false
+	}
+	s.removeProfileCacheLocked(id)
+	return nil, true
+}
+
+func (s *Service) upsertProfileCacheLocked(profile ClientProfile) {
+	for i := range s.profiles {
+		if s.profiles[i].ID == profile.ID {
+			s.profiles[i] = profile
+			return
+		}
+	}
+	s.profiles = append(s.profiles, profile)
+}
+
+func (s *Service) removeProfileCacheLocked(id int64) {
+	for i := range s.profiles {
+		if s.profiles[i].ID == id {
+			s.profiles = append(s.profiles[:i], s.profiles[i+1:]...)
+			return
+		}
+	}
+}
+
+func toStorageProfile(profile ClientProfile) storage.SubscriptionProfileRecord {
+	return storage.SubscriptionProfileRecord{
+		ID:              profile.ID,
+		Name:            profile.Name,
+		ClientType:      profile.ClientType,
+		Enabled:         profile.Enabled,
+		AssignedNodeIDs: append([]int64(nil), profile.AssignedNodeIDs...),
+		Rules:           append([]string(nil), profile.Rules...),
+		ProxyGroupsRaw:  profile.ProxyGroupsRaw,
+		RulesRaw:        profile.RulesRaw,
+		Description:     profile.Description,
+	}
+}
+
+func fromStorageProfiles(items []storage.SubscriptionProfileRecord) []ClientProfile {
+	out := make([]ClientProfile, 0, len(items))
+	for _, item := range items {
+		out = append(out, fromStorageProfile(item))
+	}
+	return out
+}
+
+func fromStorageProfile(item storage.SubscriptionProfileRecord) ClientProfile {
+	return ClientProfile{
+		ID:              item.ID,
+		Name:            item.Name,
+		ClientType:      item.ClientType,
+		Enabled:         item.Enabled,
+		AssignedNodeIDs: append([]int64(nil), item.AssignedNodeIDs...),
+		Rules:           append([]string(nil), item.Rules...),
+		ProxyGroupsRaw:  item.ProxyGroupsRaw,
+		RulesRaw:        item.RulesRaw,
+		Description:     item.Description,
+	}
+}
+
+func toStorageSubscriptionUser(sub UserSubscription) storage.SubscriptionUserRecord {
+	return storage.SubscriptionUserRecord{
+		Email: sub.Email,
+		Token: sub.Token,
+		URLs:  copyStringMap(sub.URLs),
+	}
+}
+
+func fromStorageSubscriptionUsers(items []storage.SubscriptionUserRecord) map[string]UserSubscription {
+	out := make(map[string]UserSubscription, len(items))
+	for _, item := range items {
+		sub := fromStorageSubscriptionUser(item)
+		out[sub.Email] = sub
+	}
+	return out
+}
+
+func fromStorageSubscriptionUser(item storage.SubscriptionUserRecord) UserSubscription {
+	return UserSubscription{
+		Email: item.Email,
+		Token: item.Token,
+		URLs:  copyStringMap(item.URLs),
+	}
+}
+
+func copyStringMap(items map[string]string) map[string]string {
+	if len(items) == 0 {
+		return map[string]string{}
+	}
+	out := make(map[string]string, len(items))
+	for key, value := range items {
+		out[key] = value
+	}
+	return out
+}
+
+func normalizeSubscriptionPage(page, pageSize int) (int, int) {
+	if page <= 0 {
+		page = 1
+	}
+	switch pageSize {
+	case 10, 20, 50, 100, 200:
+	default:
+		pageSize = 20
+	}
+	return page, pageSize
 }
 
 func (s *Service) buildURLs(token, baseURL string) map[string]string {

@@ -68,6 +68,7 @@ type Service struct {
 	nodes         []DirectoryNode
 	rules         []Rule
 	store         storage.Store
+	rowStore      storage.PermissionRowStore
 	cfg           config.AuthConfig
 	ldapNodes     []DirectoryNode
 	ldapGroups    []TargetOption
@@ -112,6 +113,9 @@ func NewService(store storage.Store, authCfg ...config.AuthConfig) *Service {
 		cfg:    cfg,
 		nodes:  nodes,
 		rules:  rules,
+	}
+	if rowStore, ok := store.(storage.PermissionRowStore); ok {
+		s.rowStore = rowStore
 	}
 	_ = s.load()
 	return s
@@ -175,6 +179,57 @@ func (s *Service) Evaluate(identity Identity) Decision {
 		Allowed: false,
 		Reason:  s.DefaultPolicy(),
 	}
+}
+
+func (s *Service) Query(query storage.PermissionRuleListQuery) ([]Rule, int) {
+	if s.rowStore != nil {
+		items, total, err := s.rowStore.QueryPermissionRules(query)
+		if err == nil {
+			return fromStorageRules(items), total
+		}
+	}
+
+	items := s.Rules()
+	filtered := make([]Rule, 0, len(items))
+	search := strings.ToLower(strings.TrimSpace(query.Search))
+	matchType := normalizeMatchType(query.MatchType)
+	policy := normalizePolicy(query.Policy)
+	enabled := strings.ToLower(strings.TrimSpace(query.Enabled))
+	for _, rule := range items {
+		if matchType != "" && strings.ToLower(matchType) != "all" && rule.MatchType != matchType {
+			continue
+		}
+		if policy != "" && strings.ToLower(policy) != "all" && rule.Policy != policy {
+			continue
+		}
+		if enabled == "true" || enabled == "enabled" {
+			if !rule.Enabled {
+				continue
+			}
+		} else if enabled == "false" || enabled == "disabled" {
+			if rule.Enabled {
+				continue
+			}
+		}
+		if search != "" {
+			haystack := strings.ToLower(strings.TrimSpace(rule.Name + " " + rule.MatchType + " " + rule.Policy + " " + strings.Join(rule.Targets, " ")))
+			if !strings.Contains(haystack, search) {
+				continue
+			}
+		}
+		filtered = append(filtered, rule)
+	}
+	total := len(filtered)
+	page, pageSize := normalizePermissionPage(query.Page, query.PageSize)
+	start := (page - 1) * pageSize
+	if start >= total {
+		return nil, total
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	return filtered[start:end], total
 }
 
 func (s *Service) Tree(selectedDN string) []DirectoryNode {
@@ -262,6 +317,11 @@ func (s *Service) ResolveUserLabels(values []string) map[string]string {
 }
 
 func (s *Service) RuleByID(id int64) *Rule {
+	if s.rowStore != nil {
+		if rule, ok := s.ruleByIDFromRowStore(id); ok {
+			return rule
+		}
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, rule := range s.rules {
@@ -294,6 +354,13 @@ func (s *Service) Create(name, matchType, matchValue, policy string, enabled boo
 		Policy:    policy,
 		Enabled:   enabled,
 	}
+	if s.rowStore != nil {
+		if err := s.rowStore.SavePermissionRule(toStorageRule(rule, len(s.rules))); err == nil {
+			s.nextID++
+			s.rules = append(s.rules, rule)
+			return nil
+		}
+	}
 	s.nextID++
 	s.rules = append(s.rules, rule)
 	return s.saveLocked()
@@ -311,6 +378,11 @@ func (s *Service) Update(id int64, name, matchType, matchValue, policy string, e
 	}
 	if s.ruleNameExistsLocked(id, name) {
 		return fmt.Errorf("规则名称不能重复")
+	}
+	if s.rowStore != nil {
+		if err := s.updateRuleRowLocked(id, name, matchType, targets, policy, enabled); err == nil {
+			return nil
+		}
 	}
 	for i := range s.rules {
 		if s.rules[i].ID == id {
@@ -341,6 +413,11 @@ func (s *Service) ruleNameExistsLocked(excludeID int64, name string) bool {
 func (s *Service) Delete(id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.rowStore != nil {
+		if err, ok := s.deleteRuleRowLocked(id); ok {
+			return err
+		}
+	}
 	for i := range s.rules {
 		if s.rules[i].ID == id {
 			s.rules = append(s.rules[:i], s.rules[i+1:]...)
@@ -377,6 +454,11 @@ func (s *Service) Reorder(ids []int64) error {
 		ordered = append(ordered, rule)
 	}
 	s.rules = ordered
+	if s.rowStore != nil {
+		if err := s.rowStore.ReorderPermissionRules(ids); err == nil {
+			return nil
+		}
+	}
 	return s.saveLocked()
 }
 
@@ -398,6 +480,9 @@ func splitTargets(raw string) []string {
 }
 
 func (s *Service) load() error {
+	if s.rowStore != nil {
+		return s.loadFromRowStore()
+	}
 	var data persisted
 	if s.store == nil {
 		return nil
@@ -408,9 +493,7 @@ func (s *Service) load() error {
 		}
 		return err
 	}
-	if len(data.Rules) > 0 {
-		s.rules = data.Rules
-	}
+	s.rules = data.Rules
 	var maxID int64
 	for _, rule := range s.rules {
 		if rule.ID > maxID {
@@ -428,6 +511,151 @@ func (s *Service) saveLocked() error {
 		return nil
 	}
 	return s.store.Save("permissions", persisted{Rules: s.rules})
+}
+
+func (s *Service) loadFromRowStore() error {
+	items, err := s.rowStore.ListPermissionRules()
+	if err != nil {
+		return err
+	}
+	if len(items) == 0 && len(s.rules) > 0 {
+		for idx, rule := range s.rules {
+			if err := s.rowStore.SavePermissionRule(toStorageRule(rule, idx)); err != nil {
+				return err
+			}
+		}
+		items, err = s.rowStore.ListPermissionRules()
+		if err != nil {
+			return err
+		}
+	}
+	s.rules = fromStorageRules(items)
+	for _, rule := range s.rules {
+		if rule.ID >= s.nextID {
+			s.nextID = rule.ID + 1
+		}
+	}
+	return nil
+}
+
+func (s *Service) ruleByIDFromRowStore(id int64) (*Rule, bool) {
+	item, err := s.rowStore.GetPermissionRuleByID(id)
+	if err != nil {
+		if err == storage.ErrNotFound {
+			return nil, true
+		}
+		return nil, false
+	}
+	rule := fromStorageRule(*item)
+	s.mu.Lock()
+	s.upsertRuleCacheLocked(rule)
+	s.mu.Unlock()
+	return &rule, true
+}
+
+func (s *Service) updateRuleRowLocked(id int64, name, matchType string, targets []string, policy string, enabled bool) error {
+	for i := range s.rules {
+		if s.rules[i].ID != id {
+			continue
+		}
+		rule := s.rules[i]
+		rule.Name = name
+		rule.MatchType = matchType
+		rule.Targets = targets
+		rule.Policy = policy
+		rule.Enabled = enabled
+		if err := s.rowStore.SavePermissionRule(toStorageRule(rule, i)); err != nil {
+			return err
+		}
+		s.rules[i] = rule
+		return nil
+	}
+	return fmt.Errorf("规则不存在")
+}
+
+func (s *Service) deleteRuleRowLocked(id int64) (error, bool) {
+	index := -1
+	for i := range s.rules {
+		if s.rules[i].ID == id {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return fmt.Errorf("规则不存在"), true
+	}
+	if err := s.rowStore.DeletePermissionRule(id); err != nil {
+		if err == storage.ErrNotFound {
+			return fmt.Errorf("规则不存在"), true
+		}
+		return nil, false
+	}
+	s.rules = append(s.rules[:index], s.rules[index+1:]...)
+	if err := s.rowStore.ReorderPermissionRules(ruleIDs(s.rules)); err != nil {
+		return nil, false
+	}
+	return nil, true
+}
+
+func (s *Service) upsertRuleCacheLocked(rule Rule) {
+	for i := range s.rules {
+		if s.rules[i].ID == rule.ID {
+			s.rules[i] = rule
+			return
+		}
+	}
+	s.rules = append(s.rules, rule)
+}
+
+func toStorageRule(rule Rule, sortOrder int) storage.PermissionRuleRecord {
+	return storage.PermissionRuleRecord{
+		ID:        rule.ID,
+		SortOrder: sortOrder,
+		Name:      rule.Name,
+		MatchType: rule.MatchType,
+		Targets:   append([]string(nil), rule.Targets...),
+		Policy:    rule.Policy,
+		Enabled:   rule.Enabled,
+	}
+}
+
+func fromStorageRules(items []storage.PermissionRuleRecord) []Rule {
+	out := make([]Rule, 0, len(items))
+	for _, item := range items {
+		out = append(out, fromStorageRule(item))
+	}
+	return out
+}
+
+func fromStorageRule(item storage.PermissionRuleRecord) Rule {
+	return Rule{
+		ID:        item.ID,
+		Name:      item.Name,
+		MatchType: item.MatchType,
+		Targets:   append([]string(nil), item.Targets...),
+		Policy:    item.Policy,
+		Enabled:   item.Enabled,
+	}
+}
+
+func ruleIDs(items []Rule) []int64 {
+	out := make([]int64, 0, len(items))
+	for _, item := range items {
+		out = append(out, item.ID)
+	}
+	return out
+}
+
+func normalizePermissionPage(page, pageSize int) (int, int) {
+	if page <= 0 {
+		page = 1
+	}
+	switch pageSize {
+	case 10, 20, 50, 100, 200:
+	default:
+		pageSize = 20
+	}
+	return page, pageSize
 }
 
 func normalizeIdentity(identity Identity) Identity {

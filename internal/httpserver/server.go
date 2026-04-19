@@ -25,6 +25,7 @@ import (
 	"v2-plane/internal/modules/permissions"
 	"v2-plane/internal/modules/subscriptions"
 	"v2-plane/internal/modules/users"
+	"v2-plane/internal/storage"
 )
 
 //go:embed templates/*.gohtml
@@ -730,16 +731,58 @@ func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	currentUsers, archivedUsers := s.userService.CurrentAndArchived()
+	filter := parseAdminUsersFilter(r)
+	usersPage, total := s.userService.Query(storage.UserListQuery{
+		PageQuery: storage.PageQuery{
+			Search:   filter.Search,
+			Page:     filter.Page,
+			PageSize: filter.PageSize,
+		},
+		Status: filter.Status,
+		Role:   filter.Role,
+	})
+	totalUsers, archivedCount, adminCount, recentLogins := s.userService.Stats()
+	activeCount := totalUsers - archivedCount
+	pagination := buildAdminListPagination(adminListPaginationOptions{
+		Page:     filter.Page,
+		PageSize: filter.PageSize,
+		Total:    total,
+		BuildURL: func(page int) string { return buildAdminUsersURL(filter, page) },
+	})
 	data := s.withCSRFToken(w, r, map[string]any{
 		"Title":          "用户列表",
 		"CurrentAdmin":   session.Email,
 		"SidebarSection": "users",
 		"Now":            "now",
-		"CurrentUsers":   currentUsers,
-		"ArchivedUsers":  archivedUsers,
-		"LocalUserCount": len(currentUsers) + len(archivedUsers),
-		"ArchivedCount":  len(archivedUsers),
+		"Users":          usersPage,
+		"ActiveStatus":   filter.Status,
+		"ActiveRole":     filter.Role,
+		"SearchQuery":    filter.Search,
+		"LocalUserCount": totalUsers,
+		"ActiveCount":    activeCount,
+		"ArchivedCount":  archivedCount,
+		"AdminCount":     adminCount,
+		"RecentLogins":   recentLogins,
+		"Pagination":     pagination,
+		"StatusCurrentURL": buildAdminUsersURL(adminUsersFilterView{
+			Search:   filter.Search,
+			Status:   "current",
+			Role:     filter.Role,
+			PageSize: filter.PageSize,
+		}, 1),
+		"StatusArchivedURL": buildAdminUsersURL(adminUsersFilterView{
+			Search:   filter.Search,
+			Status:   "archived",
+			Role:     filter.Role,
+			PageSize: filter.PageSize,
+		}, 1),
+		"StatusAllURL": buildAdminUsersURL(adminUsersFilterView{
+			Search:   filter.Search,
+			Status:   "all",
+			Role:     filter.Role,
+			PageSize: filter.PageSize,
+		}, 1),
+		"PageSizeOptions": []int{10, 20, 50, 100, 200},
 	})
 	if data == nil {
 		return
@@ -806,6 +849,7 @@ func (s *Server) handleAdminPermissions(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	filter := parseAdminPermissionsFilter(r)
 	selectedDN := r.URL.Query().Get("dn")
 	if selectedDN == "" {
 		selectedDN = s.permService.SelectedDN()
@@ -853,8 +897,17 @@ func (s *Server) handleAdminPermissions(w http.ResponseWriter, r *http.Request) 
 			Value: item.Value,
 		})
 	}
-	userLabels := s.permService.ResolveUserLabels(collectPermissionUserTargets(s.permService.Rules()))
-	rulesData := s.permService.Rules()
+	rulesData, totalRules := s.permService.Query(storage.PermissionRuleListQuery{
+		PageQuery: storage.PageQuery{
+			Search:   filter.Search,
+			Page:     filter.Page,
+			PageSize: filter.PageSize,
+		},
+		MatchType: filter.MatchType,
+		Policy:    filter.Policy,
+		Enabled:   filter.Enabled,
+	})
+	userLabels := s.permService.ResolveUserLabels(collectPermissionUserTargets(rulesData))
 	rules := make([]ruleView, 0, len(rulesData))
 	for idx, rule := range rulesData {
 		selected := idx == 0
@@ -872,18 +925,32 @@ func (s *Server) handleAdminPermissions(w http.ResponseWriter, r *http.Request) 
 			Selected:          selected,
 		})
 	}
+	pagination := buildAdminListPagination(adminListPaginationOptions{
+		Page:     filter.Page,
+		PageSize: filter.PageSize,
+		Total:    totalRules,
+		BuildURL: func(page int) string { return buildAdminPermissionsURL(filter, page, selectedDN, selectedRuleID) },
+	})
+	canReorder := filter.Search == "" && filter.MatchType == "all" && filter.Policy == "all" && filter.Enabled == "all" && pagination.TotalPages <= 1
 	data := s.withCSRFToken(w, r, map[string]any{
-		"Title":          "权限控制",
-		"CurrentAdmin":   session.Email,
-		"SidebarSection": "permissions",
-		"Now":            "now",
-		"Tree":           tree,
-		"GroupOptions":   groupTargetOptions,
-		"Rules":          rules,
-		"SelectedOUDN":   selectedDN,
-		"SelectedOUName": ouNameFromDN(selectedDN),
-		"Notice":         strings.TrimSpace(r.URL.Query().Get("notice")),
-		"Error":          strings.TrimSpace(r.URL.Query().Get("error")),
+		"Title":           "权限控制",
+		"CurrentAdmin":    session.Email,
+		"SidebarSection":  "permissions",
+		"Now":             "now",
+		"Tree":            tree,
+		"GroupOptions":    groupTargetOptions,
+		"Rules":           rules,
+		"SelectedOUDN":    selectedDN,
+		"SelectedOUName":  ouNameFromDN(selectedDN),
+		"SearchQuery":     filter.Search,
+		"ActiveMatchType": filter.MatchType,
+		"ActivePolicy":    filter.Policy,
+		"ActiveEnabled":   filter.Enabled,
+		"Pagination":      pagination,
+		"PageSizeOptions": []int{10, 20, 50, 100, 200},
+		"CanReorder":      canReorder,
+		"Notice":          strings.TrimSpace(r.URL.Query().Get("notice")),
+		"Error":           strings.TrimSpace(r.URL.Query().Get("error")),
 	})
 	if data == nil {
 		return
@@ -1375,22 +1442,45 @@ func (s *Server) handleAdminNodes(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	filter := parseAdminNodesFilter(r)
 	total, online, enabled, onlineUsers := s.nodeService.Stats()
 	selectedNodeID, _ := strconv.ParseInt(r.URL.Query().Get("node_id"), 10, 64)
 	selectedNode := s.nodeService.ByID(selectedNodeID)
+	nodesPage, totalFiltered := s.nodeService.Query(storage.NodeListQuery{
+		PageQuery: storage.PageQuery{
+			Search:   filter.Search,
+			Page:     filter.Page,
+			PageSize: filter.PageSize,
+		},
+		Protocol: filter.Protocol,
+		Enabled:  filter.Enabled,
+		Online:   filter.Online,
+	})
+	pagination := buildAdminListPagination(adminListPaginationOptions{
+		Page:     filter.Page,
+		PageSize: filter.PageSize,
+		Total:    totalFiltered,
+		BuildURL: func(page int) string { return buildAdminNodesURL(filter, page) },
+	})
 	data := s.withCSRFToken(w, r, map[string]any{
-		"Title":          "节点",
-		"CurrentAdmin":   session.Email,
-		"SidebarSection": "nodes",
-		"Now":            "now",
-		"Nodes":          s.nodeService.List(),
-		"SelectedNode":   selectedNode,
-		"TotalNodes":     total,
-		"OnlineNodes":    online,
-		"EnabledNodes":   enabled,
-		"OnlineUsers":    onlineUsers,
-		"Notice":         strings.TrimSpace(r.URL.Query().Get("notice")),
-		"Error":          strings.TrimSpace(r.URL.Query().Get("error")),
+		"Title":           "节点",
+		"CurrentAdmin":    session.Email,
+		"SidebarSection":  "nodes",
+		"Now":             "now",
+		"Nodes":           nodesPage,
+		"SelectedNode":    selectedNode,
+		"TotalNodes":      total,
+		"OnlineNodes":     online,
+		"EnabledNodes":    enabled,
+		"OnlineUsers":     onlineUsers,
+		"SearchQuery":     filter.Search,
+		"ActiveProtocol":  filter.Protocol,
+		"ActiveEnabled":   filter.Enabled,
+		"ActiveOnline":    filter.Online,
+		"Pagination":      pagination,
+		"PageSizeOptions": []int{10, 20, 50, 100, 200},
+		"Notice":          strings.TrimSpace(r.URL.Query().Get("notice")),
+		"Error":           strings.TrimSpace(r.URL.Query().Get("error")),
 	})
 	if data == nil {
 		return
@@ -1506,6 +1596,23 @@ func (s *Server) handleAdminSubscriptions(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	filter := parseAdminSubscriptionsFilter(r)
+	profilesPage, filteredProfiles := s.subService.QueryProfiles(storage.SubscriptionProfileListQuery{
+		PageQuery: storage.PageQuery{
+			Search:   filter.ProfileSearch,
+			Page:     filter.ProfilePage,
+			PageSize: filter.ProfilePageSize,
+		},
+		ClientType: filter.ProfileType,
+		Enabled:    filter.ProfileEnabled,
+	})
+	subUsersPage, filteredSubUsers := s.subService.QueryUsers(storage.SubscriptionUserListQuery{
+		PageQuery: storage.PageQuery{
+			Search:   filter.UserSearch,
+			Page:     filter.UserPage,
+			PageSize: filter.UserPageSize,
+		},
+	}, baseURL(r))
 	profiles := s.subService.ListProfiles()
 	var selectedProfile *subscriptions.ClientProfile
 	if idValue := r.URL.Query().Get("profile_id"); idValue != "" {
@@ -1520,21 +1627,41 @@ func (s *Server) handleAdminSubscriptions(w http.ResponseWriter, r *http.Request
 			enabledProfiles++
 		}
 	}
+	profilePagination := buildAdminListPagination(adminListPaginationOptions{
+		Page:     filter.ProfilePage,
+		PageSize: filter.ProfilePageSize,
+		Total:    filteredProfiles,
+		BuildURL: func(page int) string { return buildAdminSubscriptionsProfileURL(filter, page) },
+	})
+	userPagination := buildAdminListPagination(adminListPaginationOptions{
+		Page:     filter.UserPage,
+		PageSize: filter.UserPageSize,
+		Total:    filteredSubUsers,
+		BuildURL: func(page int) string { return buildAdminSubscriptionsUserURL(filter, page) },
+	})
 	data := s.withCSRFToken(w, r, map[string]any{
-		"Title":           "订阅",
-		"CurrentAdmin":    session.Email,
-		"SidebarSection":  "subscriptions",
-		"Now":             "now",
-		"Nodes":           s.nodeService.List(),
-		"Profiles":        profiles,
-		"SelectedProfile": selectedProfile,
-		"AddressRuleHint": "http://ip/sub/{token}/{client}",
-		"SampleAddress":   baseURL(r) + "/sub/{token}/{client}",
-		"TotalProfiles":   len(profiles),
-		"EnabledProfiles": enabledProfiles,
-		"TotalUsers":      len(userSubs),
-		"Notice":          strings.TrimSpace(r.URL.Query().Get("notice")),
-		"Error":           strings.TrimSpace(r.URL.Query().Get("error")),
+		"Title":                "订阅",
+		"CurrentAdmin":         session.Email,
+		"SidebarSection":       "subscriptions",
+		"Now":                  "now",
+		"Nodes":                s.nodeService.List(),
+		"Profiles":             profilesPage,
+		"SubscriptionUsers":    subUsersPage,
+		"SelectedProfile":      selectedProfile,
+		"AddressRuleHint":      "http://ip/sub/{token}/{client}",
+		"SampleAddress":        baseURL(r) + "/sub/{token}/{client}",
+		"TotalProfiles":        len(profiles),
+		"EnabledProfiles":      enabledProfiles,
+		"TotalUsers":           len(userSubs),
+		"ProfileSearchQuery":   filter.ProfileSearch,
+		"ActiveProfileType":    filter.ProfileType,
+		"ActiveProfileEnabled": filter.ProfileEnabled,
+		"UserSearchQuery":      filter.UserSearch,
+		"ProfilePagination":    profilePagination,
+		"UserPagination":       userPagination,
+		"PageSizeOptions":      []int{10, 20, 50, 100, 200},
+		"Notice":               strings.TrimSpace(r.URL.Query().Get("notice")),
+		"Error":                strings.TrimSpace(r.URL.Query().Get("error")),
 	})
 	if data == nil {
 		return
@@ -2628,6 +2755,50 @@ type auditPaginationView struct {
 	NextURL    string
 }
 
+type adminListPaginationOptions struct {
+	Page     int
+	PageSize int
+	Total    int
+	BuildURL func(page int) string
+}
+
+type adminUsersFilterView struct {
+	Search   string
+	Status   string
+	Role     string
+	Page     int
+	PageSize int
+}
+
+type adminNodesFilterView struct {
+	Search   string
+	Protocol string
+	Enabled  string
+	Online   string
+	Page     int
+	PageSize int
+}
+
+type adminSubscriptionsFilterView struct {
+	ProfileSearch   string
+	ProfileType     string
+	ProfileEnabled  string
+	ProfilePage     int
+	ProfilePageSize int
+	UserSearch      string
+	UserPage        int
+	UserPageSize    int
+}
+
+type adminPermissionsFilterView struct {
+	Search    string
+	MatchType string
+	Policy    string
+	Enabled   string
+	Page      int
+	PageSize  int
+}
+
 func parseAuditFilter(r *http.Request) auditFilterView {
 	page, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("page")))
 	if page <= 0 {
@@ -2668,6 +2839,329 @@ func parseAuditFilter(r *http.Request) auditFilterView {
 	}
 	filter.Start, filter.End, filter.RangeLabel = resolveAuditRange(filter.Range, filter.From, filter.To, time.Now())
 	return filter
+}
+
+func parseAdminUsersFilter(r *http.Request) adminUsersFilterView {
+	return adminUsersFilterView{
+		Search:   strings.TrimSpace(r.URL.Query().Get("q")),
+		Status:   normalizeUsersStatus(r.URL.Query().Get("status")),
+		Role:     normalizeUsersRole(r.URL.Query().Get("role")),
+		Page:     normalizeAdminListPage(r.URL.Query().Get("page")),
+		PageSize: normalizeAdminListPageSize(r.URL.Query().Get("page_size")),
+	}
+}
+
+func parseAdminNodesFilter(r *http.Request) adminNodesFilterView {
+	return adminNodesFilterView{
+		Search:   strings.TrimSpace(r.URL.Query().Get("q")),
+		Protocol: normalizeNodesProtocol(r.URL.Query().Get("protocol")),
+		Enabled:  normalizeToggleFilter(r.URL.Query().Get("enabled")),
+		Online:   normalizeToggleFilter(r.URL.Query().Get("online")),
+		Page:     normalizeAdminListPage(r.URL.Query().Get("page")),
+		PageSize: normalizeAdminListPageSize(r.URL.Query().Get("page_size")),
+	}
+}
+
+func parseAdminSubscriptionsFilter(r *http.Request) adminSubscriptionsFilterView {
+	return adminSubscriptionsFilterView{
+		ProfileSearch:   strings.TrimSpace(r.URL.Query().Get("profile_q")),
+		ProfileType:     normalizeSubscriptionClientType(r.URL.Query().Get("profile_type")),
+		ProfileEnabled:  normalizeToggleFilter(r.URL.Query().Get("profile_enabled")),
+		ProfilePage:     normalizeAdminListPage(r.URL.Query().Get("profile_page")),
+		ProfilePageSize: normalizeAdminListPageSize(r.URL.Query().Get("profile_page_size")),
+		UserSearch:      strings.TrimSpace(r.URL.Query().Get("user_q")),
+		UserPage:        normalizeAdminListPage(r.URL.Query().Get("user_page")),
+		UserPageSize:    normalizeAdminListPageSize(r.URL.Query().Get("user_page_size")),
+	}
+}
+
+func parseAdminPermissionsFilter(r *http.Request) adminPermissionsFilterView {
+	return adminPermissionsFilterView{
+		Search:    strings.TrimSpace(r.URL.Query().Get("q")),
+		MatchType: normalizePermissionsMatchTypeFilter(r.URL.Query().Get("match_type")),
+		Policy:    normalizePermissionsPolicyFilter(r.URL.Query().Get("policy")),
+		Enabled:   normalizeToggleFilter(r.URL.Query().Get("enabled")),
+		Page:      normalizeAdminListPage(r.URL.Query().Get("page")),
+		PageSize:  normalizeAdminListPageSize(r.URL.Query().Get("page_size")),
+	}
+}
+
+func normalizeAdminListPage(raw string) int {
+	page, _ := strconv.Atoi(strings.TrimSpace(raw))
+	if page <= 0 {
+		return 1
+	}
+	return page
+}
+
+func normalizeAdminListPageSize(raw string) int {
+	value, _ := strconv.Atoi(strings.TrimSpace(raw))
+	switch value {
+	case 10, 20, 50, 100, 200:
+		return value
+	default:
+		return 20
+	}
+}
+
+func normalizeUsersStatus(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "all":
+		return "all"
+	case "archived":
+		return "archived"
+	default:
+		return "current"
+	}
+}
+
+func normalizeUsersRole(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "admin":
+		return "admin"
+	case "member", "user":
+		return "member"
+	default:
+		return "all"
+	}
+}
+
+func normalizeNodesProtocol(raw string) string {
+	value := strings.ToLower(strings.TrimSpace(raw))
+	switch value {
+	case "", "all", "vmess", "trojan", "shadowsocks", "hysteria2":
+		return value
+	default:
+		return "all"
+	}
+}
+
+func normalizeToggleFilter(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "true", "enabled", "online":
+		return "true"
+	case "false", "disabled", "offline":
+		return "false"
+	default:
+		return "all"
+	}
+}
+
+func normalizeSubscriptionClientType(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "all", "clash", "singbox", "v2ray":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "all"
+	}
+}
+
+func normalizePermissionsMatchTypeFilter(raw string) string {
+	switch normalizePermissionMatchType(raw) {
+	case permissions.MatchTypeOU, permissions.MatchTypeGroup, permissions.MatchTypeUser:
+		return normalizePermissionMatchType(raw)
+	default:
+		return "all"
+	}
+}
+
+func normalizePermissionsPolicyFilter(raw string) string {
+	switch normalizePolicyFilterValue(raw) {
+	case permissions.PolicyAdmin, permissions.PolicyAllow, permissions.PolicyDeny:
+		return normalizePolicyFilterValue(raw)
+	default:
+		return "all"
+	}
+}
+
+func normalizePolicyFilterValue(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "admin", "管理员":
+		return permissions.PolicyAdmin
+	case "allow", "allow_login", "允许", "允许登录":
+		return permissions.PolicyAllow
+	case "deny", "deny_login", "拒绝", "拒绝登录":
+		return permissions.PolicyDeny
+	default:
+		return ""
+	}
+}
+
+func buildAdminListPagination(opts adminListPaginationOptions) auditPaginationView {
+	pageSize := opts.PageSize
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+
+	totalPages := 1
+	if opts.Total > 0 {
+		totalPages = (opts.Total + pageSize - 1) / pageSize
+	}
+
+	page := opts.Page
+	if page <= 0 {
+		page = 1
+	}
+	if page > totalPages {
+		page = totalPages
+	}
+
+	start, end := 0, 0
+	if opts.Total > 0 {
+		start = (page-1)*pageSize + 1
+		end = start + pageSize - 1
+		if end > opts.Total {
+			end = opts.Total
+		}
+	}
+
+	pagination := auditPaginationView{
+		Page:       page,
+		PageSize:   pageSize,
+		Total:      opts.Total,
+		TotalPages: totalPages,
+		Start:      start,
+		End:        end,
+		HasPrev:    page > 1,
+		HasNext:    page < totalPages,
+	}
+	if opts.BuildURL != nil && pagination.HasPrev {
+		pagination.PrevURL = opts.BuildURL(page - 1)
+	}
+	if opts.BuildURL != nil && pagination.HasNext {
+		pagination.NextURL = opts.BuildURL(page + 1)
+	}
+	return pagination
+}
+
+func buildAdminUsersURL(filter adminUsersFilterView, page int) string {
+	values := url.Values{}
+	if filter.Search != "" {
+		values.Set("q", filter.Search)
+	}
+	if filter.Status != "" && filter.Status != "current" {
+		values.Set("status", filter.Status)
+	}
+	if filter.Role != "" && filter.Role != "all" {
+		values.Set("role", filter.Role)
+	}
+	if filter.PageSize > 0 {
+		values.Set("page_size", strconv.Itoa(filter.PageSize))
+	}
+	if page > 1 {
+		values.Set("page", strconv.Itoa(page))
+	}
+	return "/admin/users?" + values.Encode()
+}
+
+func buildAdminNodesURL(filter adminNodesFilterView, page int) string {
+	values := url.Values{}
+	if filter.Search != "" {
+		values.Set("q", filter.Search)
+	}
+	if filter.Protocol != "" && filter.Protocol != "all" {
+		values.Set("protocol", filter.Protocol)
+	}
+	if filter.Enabled != "" && filter.Enabled != "all" {
+		values.Set("enabled", filter.Enabled)
+	}
+	if filter.Online != "" && filter.Online != "all" {
+		values.Set("online", filter.Online)
+	}
+	if filter.PageSize > 0 {
+		values.Set("page_size", strconv.Itoa(filter.PageSize))
+	}
+	if page > 1 {
+		values.Set("page", strconv.Itoa(page))
+	}
+	return "/admin/nodes?" + values.Encode()
+}
+
+func buildAdminSubscriptionsProfileURL(filter adminSubscriptionsFilterView, page int) string {
+	values := url.Values{}
+	if filter.ProfileSearch != "" {
+		values.Set("profile_q", filter.ProfileSearch)
+	}
+	if filter.ProfileType != "" && filter.ProfileType != "all" {
+		values.Set("profile_type", filter.ProfileType)
+	}
+	if filter.ProfileEnabled != "" && filter.ProfileEnabled != "all" {
+		values.Set("profile_enabled", filter.ProfileEnabled)
+	}
+	if filter.ProfilePageSize > 0 {
+		values.Set("profile_page_size", strconv.Itoa(filter.ProfilePageSize))
+	}
+	if filter.UserSearch != "" {
+		values.Set("user_q", filter.UserSearch)
+	}
+	if filter.UserPage > 1 {
+		values.Set("user_page", strconv.Itoa(filter.UserPage))
+	}
+	if filter.UserPageSize > 0 {
+		values.Set("user_page_size", strconv.Itoa(filter.UserPageSize))
+	}
+	if page > 1 {
+		values.Set("profile_page", strconv.Itoa(page))
+	}
+	return "/admin/subscriptions?" + values.Encode()
+}
+
+func buildAdminSubscriptionsUserURL(filter adminSubscriptionsFilterView, page int) string {
+	values := url.Values{}
+	if filter.ProfileSearch != "" {
+		values.Set("profile_q", filter.ProfileSearch)
+	}
+	if filter.ProfileType != "" && filter.ProfileType != "all" {
+		values.Set("profile_type", filter.ProfileType)
+	}
+	if filter.ProfileEnabled != "" && filter.ProfileEnabled != "all" {
+		values.Set("profile_enabled", filter.ProfileEnabled)
+	}
+	if filter.ProfilePage > 1 {
+		values.Set("profile_page", strconv.Itoa(filter.ProfilePage))
+	}
+	if filter.ProfilePageSize > 0 {
+		values.Set("profile_page_size", strconv.Itoa(filter.ProfilePageSize))
+	}
+	if filter.UserSearch != "" {
+		values.Set("user_q", filter.UserSearch)
+	}
+	if filter.UserPageSize > 0 {
+		values.Set("user_page_size", strconv.Itoa(filter.UserPageSize))
+	}
+	if page > 1 {
+		values.Set("user_page", strconv.Itoa(page))
+	}
+	return "/admin/subscriptions?" + values.Encode()
+}
+
+func buildAdminPermissionsURL(filter adminPermissionsFilterView, page int, selectedDN string, ruleID int64) string {
+	values := url.Values{}
+	if filter.Search != "" {
+		values.Set("q", filter.Search)
+	}
+	if filter.MatchType != "" && filter.MatchType != "all" {
+		values.Set("match_type", filter.MatchType)
+	}
+	if filter.Policy != "" && filter.Policy != "all" {
+		values.Set("policy", filter.Policy)
+	}
+	if filter.Enabled != "" && filter.Enabled != "all" {
+		values.Set("enabled", filter.Enabled)
+	}
+	if filter.PageSize > 0 {
+		values.Set("page_size", strconv.Itoa(filter.PageSize))
+	}
+	if selectedDN != "" {
+		values.Set("dn", selectedDN)
+	}
+	if ruleID > 0 {
+		values.Set("rule_id", strconv.FormatInt(ruleID, 10))
+	}
+	if page > 1 {
+		values.Set("page", strconv.Itoa(page))
+	}
+	return "/admin/permissions?" + values.Encode()
 }
 
 func buildAuditUserOptions(items []users.User, selectedEmail string) []auditUserOptionView {
