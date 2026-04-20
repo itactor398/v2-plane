@@ -5,9 +5,10 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=/opt/v2/v2-plane
+# Replace /path/to/v2-plane with your actual checkout or install directory.
+WorkingDirectory=/path/to/v2-plane
 EnvironmentFile=-/etc/default/v2-plane
-ExecStart=/opt/v2/v2-plane/bin/v2-plane
+ExecStart=/path/to/v2-plane/bin/v2-plane
 Restart=always
 RestartSec=5
 LimitNOFILE=65535

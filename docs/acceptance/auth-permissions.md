@@ -9,7 +9,6 @@
 1. 直接运行自动验证：
 
 ```bash
-cd /opt/v2/v2-plane
 make verify-auth
 ```
 
@@ -29,7 +28,6 @@ make verify-auth
 ### 启动
 
 ```bash
-cd /opt/v2/v2-plane
 make demo-reset
 export V2_PLANE_LOCAL_ADMIN_PASSWORD='ChangeMe-Admin'
 make demo

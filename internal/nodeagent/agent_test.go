@@ -3,6 +3,8 @@ package nodeagent
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -79,5 +81,39 @@ func TestRunRetriesAfterSyncFailure(t *testing.T) {
 
 	if got := calls.Load(); got < 2 {
 		t.Fatalf("expected at least two sync attempts, got %d", got)
+	}
+}
+
+func TestValidateRuntimeCreatesLogDirectories(t *testing.T) {
+	root := t.TempDir()
+	logDir := filepath.Join(root, "var", "log", "v2-plane")
+	stateDir := filepath.Join(root, "var", "lib", "v2-plane", "node-agent")
+
+	agent, err := New(Config{
+		APIBaseURL:       "http://127.0.0.1:9090",
+		NodeToken:        "token",
+		OutputPath:       filepath.Join(stateDir, "xray.json"),
+		PIDPath:          filepath.Join(stateDir, "xray.pid"),
+		AccessCursorPath: filepath.Join(stateDir, "access.cursor"),
+		AccessLogPath:    filepath.Join(logDir, "access.log"),
+		ErrorLogPath:     filepath.Join(logDir, "error.log"),
+		XrayBinary:       "/bin/sh",
+	})
+	if err != nil {
+		t.Fatalf("unexpected agent init error: %v", err)
+	}
+
+	if err := agent.ValidateRuntime(); err != nil {
+		t.Fatalf("expected validate runtime to succeed, got %v", err)
+	}
+
+	for _, dir := range []string{logDir, stateDir} {
+		info, err := os.Stat(dir)
+		if err != nil {
+			t.Fatalf("expected %s to be created: %v", dir, err)
+		}
+		if !info.IsDir() {
+			t.Fatalf("expected %s to be a directory", dir)
+		}
 	}
 }

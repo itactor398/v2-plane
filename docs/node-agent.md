@@ -22,11 +22,7 @@
 
 ## 常用命令
 
-在项目目录下执行：
-
-```bash
-cd /opt/v2/v2-plane
-```
+以下命令默认在项目根目录执行：
 
 单次同步：
 
@@ -57,7 +53,6 @@ go run ./cmd/nodeagent --mode stop
 ## 最小启动示例
 
 ```bash
-cd /opt/v2/v2-plane
 export V2_PLAN_API_BASE_URL='http://127.0.0.1:9090'
 export V2_PLAN_NODE_TOKEN='替换为节点页里的 AgentToken'
 export V2_PLAN_XRAY_BINARY='xray'
@@ -67,7 +62,6 @@ go run ./cmd/nodeagent --mode run
 如果只想验证控制面联动链路：
 
 ```bash
-cd /opt/v2/v2-plane
 export V2_PLAN_API_BASE_URL='http://127.0.0.1:9090'
 export V2_PLAN_NODE_TOKEN='替换为节点页里的 AgentToken'
 go run ./cmd/nodeagent --once

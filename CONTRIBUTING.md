@@ -5,21 +5,18 @@
 Build the control plane and node agent:
 
 ```bash
-cd /opt/v2/v2-plane
 make build build-nodeagent
 ```
 
 Run tests:
 
 ```bash
-cd /opt/v2/v2-plane
 make test
 ```
 
 Run the local demo:
 
 ```bash
-cd /opt/v2/v2-plane
 export V2_PLANE_LOCAL_ADMIN_PASSWORD='ChangeMe-Admin'
 bash demo/run.sh
 ```

@@ -398,8 +398,43 @@ func (a *Agent) writeOutput(content []byte) (bool, error) {
 }
 
 func (a *Agent) ValidateRuntime() error {
+	if err := a.ensureRuntimePaths(); err != nil {
+		return err
+	}
 	if _, err := exec.LookPath(a.cfg.XrayBinary); err != nil {
 		return fmt.Errorf("xray binary not found: %s", a.cfg.XrayBinary)
+	}
+	return nil
+}
+
+func (a *Agent) ensureRuntimePaths() error {
+	dirs := []string{
+		filepath.Dir(a.cfg.OutputPath),
+		filepath.Dir(a.cfg.PIDPath),
+	}
+	if strings.TrimSpace(a.cfg.AccessCursorPath) != "" {
+		dirs = append(dirs, filepath.Dir(a.cfg.AccessCursorPath))
+	}
+	if strings.TrimSpace(a.cfg.AccessLogPath) != "" {
+		dirs = append(dirs, filepath.Dir(a.cfg.AccessLogPath))
+	}
+	if strings.TrimSpace(a.cfg.ErrorLogPath) != "" {
+		dirs = append(dirs, filepath.Dir(a.cfg.ErrorLogPath))
+	}
+
+	seen := make(map[string]struct{}, len(dirs))
+	for _, dir := range dirs {
+		dir = strings.TrimSpace(dir)
+		if dir == "" || dir == "." {
+			continue
+		}
+		if _, ok := seen[dir]; ok {
+			continue
+		}
+		seen[dir] = struct{}{}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
 	}
 	return nil
 }

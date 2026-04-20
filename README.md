@@ -29,6 +29,8 @@
 
 这是给第一次进入仓库的人准备的最短路径。它会启动一个本地可登录的控制面，不要求你先接 LDAP、OIDC 或 PostgreSQL。
 
+下面所有命令都默认在项目根目录执行。
+
 ### 前置条件
 
 - `Go 1.26+`
@@ -37,7 +39,6 @@
 ### 启动 Demo
 
 ```bash
-cd /opt/v2/v2-plane
 export V2_PLANE_LOCAL_ADMIN_PASSWORD='ChangeMe-Admin'
 bash demo/run.sh
 ```
@@ -113,7 +114,6 @@ export V2_PLANE_OIDC_CLIENT_SECRET='Replace-With-OIDC-Secret'
 ### 4. 启动控制面
 
 ```bash
-cd /opt/v2/v2-plane
 make build
 ./bin/v2-plane
 ```
@@ -148,7 +148,6 @@ make build
 ### 构建 node-agent
 
 ```bash
-cd /opt/v2/v2-plane
 make build-nodeagent
 ```
 
@@ -159,7 +158,6 @@ make build-nodeagent
 ### 最小启动示例
 
 ```bash
-cd /opt/v2/v2-plane
 export V2_PLAN_API_BASE_URL='http://127.0.0.1:9090'
 export V2_PLAN_NODE_TOKEN='替换为节点页里的 AgentToken'
 export V2_PLAN_XRAY_BINARY='xray'
@@ -169,7 +167,6 @@ export V2_PLAN_XRAY_BINARY='xray'
 如果只想做一次同步联调：
 
 ```bash
-cd /opt/v2/v2-plane
 export V2_PLAN_API_BASE_URL='http://127.0.0.1:9090'
 export V2_PLAN_NODE_TOKEN='替换为节点页里的 AgentToken'
 ./bin/v2-plane-node-agent --once

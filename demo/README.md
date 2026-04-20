@@ -4,8 +4,9 @@
 
 ## 启动
 
+以下命令默认在项目根目录执行。
+
 ```bash
-cd /opt/v2/v2-plane
 export V2_PLANE_LOCAL_ADMIN_PASSWORD='ChangeMe-Admin'
 bash demo/run.sh
 ```
@@ -18,14 +19,12 @@ bash demo/run.sh
 ## 重置 Demo 数据
 
 ```bash
-cd /opt/v2/v2-plane
 bash demo/reset.sh
 ```
 
 ## 快速自动验证
 
 ```bash
-cd /opt/v2/v2-plane
 bash demo/verify-auth.sh
 ```
 
