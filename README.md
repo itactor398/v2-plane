@@ -12,39 +12,6 @@
 
 它**不负责**重新实现代理运行时本身。实际流量转发仍继续复用 `Xray`、`sing-box`、`hysteria` 等现有生态；当前仓库已经提供了和 `Xray` 联动的最小 `node-agent`。
 
-## 这个项目适合做什么
-
-如果你要解决的是下面这类问题，`v2-plane` 就是这个仓库要做的事：
-
-- 统一接入本地管理员、LDAP、OIDC / SSO 登录
-- 按 OU、用户组、用户个人做登录授权
-- 给不同客户端输出订阅地址和模板
-- 管理节点、向节点下发配置并回传运行状态
-- 在后台查看审计、在线数量、流量和节点事件
-
-如果你要的是这些东西，这个仓库暂时**不**是：
-
-- 不是代理协议内核
-- 不是节点一键安装脚本集合
-- 不是完整的企业级运维平台成品
-
-## 组件关系
-
-| 组件 | 作用 |
-| --- | --- |
-| `v2-plane` 控制面 | 提供 Web UI、登录、权限、订阅、节点管理、审计与 API |
-| `node-agent` | 部署在节点机器上，使用 `AgentToken` 从控制面拉配置并驱动本地运行时 |
-| `Xray` | 当前已接入的实际代理运行时，由 `node-agent` 生成配置并拉起 / 重载 |
-| 客户端 | 通过控制面生成的订阅地址获取配置 |
-
-典型链路是：
-
-1. 用户在控制面登录。
-2. 控制面根据权限规则决定是否允许访问。
-3. 控制面为用户生成订阅地址和客户端配置。
-4. 节点上的 `node-agent` 定期向控制面同步节点配置和用户数据。
-5. `node-agent` 在本地生成 `Xray` 配置，拉起运行时，并回传流量、在线会话和访问审计。
-
 ## 当前已具备能力
 
 | 模块 | 当前支持 |
@@ -57,12 +24,6 @@
 | 审计与日志 | 流量统计、在线会话、访问域名 / 外部 IP、系统日志、节点事件 |
 | 存储 | 默认 `SQLite`，可切换 `PostgreSQL` |
 | 安全 | 敏感配置密文存储、本地管理员密码哈希、应急恢复入口 |
-
-更细的模块状态见：
-
-- `./docs/current-status.md`
-- `./docs/modules.md`
-- `./docs/roadmap.md`
 
 ## 快速开始：先在本地跑起来
 
@@ -99,26 +60,6 @@ http://127.0.0.1:9090/login
 - 密码：启动前通过 `V2_PLANE_LOCAL_ADMIN_PASSWORD` 指定
 
 如果你没有显式设置密码，当前 Demo 会回退到内置默认密码 `admin`。这只适合本地体验，不适合对外部署。
-
-### 快速验证
-
-如果你想先确认认证 / 权限控制链路没有问题，可以直接跑仓库内的 smoke test：
-
-```bash
-cd /opt/v2/v2-plane
-bash demo/verify-auth.sh
-```
-
-如果你想把 Demo 数据清空重新来一遍：
-
-```bash
-cd /opt/v2/v2-plane
-bash demo/reset.sh
-```
-
-更详细的本地验证说明见：
-
-- `./demo/README.md`
 
 ## 正式使用：控制面怎么部署
 
@@ -226,7 +167,7 @@ go run ./cmd/server
 - 控制面已经启动并可访问
 - 后台节点页已经创建了对应节点
 - 你已经从节点页复制到了该节点的 `AgentToken`
-- 节点机器上可以执行 `xray`
+- 节点机器上可以执行 `xray`，当前仓库接入的 `xray-core` 版本是 `v1.260327.0`，节点侧建议优先使用同版本或兼容版本的 `xray` 二进制
 
 ### 最小启动示例
 
@@ -254,30 +195,6 @@ go run ./cmd/nodeagent --once
 - 在本地生成 `xray.json`
 - 拉起 / 重载 / 停止 `Xray`
 - 回传流量、在线会话、访问域名 / 外部目标 IP 和节点事件
-
-相关文档：
-
-- `./docs/node-agent.md`
-- `./docs/node-agent-logrotate.md`
-- `./deploy/logrotate/v2-plane-node-agent.conf`
-
-## 常用命令
-
-```bash
-cd /opt/v2/v2-plane
-```
-
-```bash
-make run
-make build
-make test
-make demo
-make demo-reset
-make verify-auth
-make nodeagent-once
-make nodeagent-run
-make nodeagent-stop
-```
 
 ## 环境变量
 
@@ -314,13 +231,3 @@ make nodeagent-stop
 | `V2_PLAN_REALITY_PRIVATE_KEY` | Reality 本地私钥 | 无 |
 | `V2_PLAN_REALITY_DEST` | Reality 本地 `dest` | 无 |
 | `V2_PLAN_REALITY_SERVER_NAMES` | Reality 服务名列表，逗号分隔 | 无 |
-
-## 相关文档
-
-- `./demo/README.md`
-- `./docs/current-status.md`
-- `./docs/modules.md`
-- `./docs/roadmap.md`
-- `./docs/node-agent.md`
-- `./docs/node-agent-logrotate.md`
-- `./docs/acceptance/auth-permissions.md`
