@@ -194,14 +194,53 @@ journalctl -u v2-plane -f
 
 只有在你要把真实节点接进来时，才需要部署 `node-agent`。
 
+推荐按 `systemd + env 文件` 的方式部署。
+
 ### 前置条件
 
 - 控制面已经启动并可访问
 - 后台节点页已经创建了对应节点
 - 你已经从节点页复制到了该节点的 `AgentToken`
 - 节点机器上可以执行 `xray`，当前仓库接入的 `xray-core` 版本是 `v1.260327.0`，节点侧建议优先使用同版本或兼容版本的 `xray` 二进制
+- 节点机器上已经准备好 `PROJECT_DIR=/path/to/v2-plane` 这样的固定部署目录
 
-### 构建 node-agent
+### 1. 准备 env 文件
+
+先准备目录：
+
+```bash
+mkdir -p /etc/v2-plane
+```
+
+复制环境变量样例：
+
+```bash
+cp "$PROJECT_DIR/deploy/systemd/v2-plane-node-agent.env.example" /etc/v2-plane/node-agent.env
+```
+
+然后编辑：
+
+- `/etc/v2-plane/node-agent.env`
+
+最少确认这些值：
+
+```bash
+V2_PLAN_API_BASE_URL=https://control.example.com
+V2_PLAN_NODE_TOKEN=Replace-With-AgentToken
+V2_PLAN_XRAY_BINARY=/usr/local/bin/xray
+```
+
+如果你要自定义状态和日志目录，再补：
+
+```bash
+V2_PLAN_XRAY_CONFIG=/var/lib/v2-plane/node-agent/xray.json
+V2_PLAN_XRAY_PID=/var/lib/v2-plane/node-agent/xray.pid
+V2_PLAN_XRAY_ACCESS_CURSOR=/var/lib/v2-plane/node-agent/access.cursor
+V2_PLAN_XRAY_ACCESS_LOG=/var/log/v2-plane/access.log
+V2_PLAN_XRAY_ERROR_LOG=/var/log/v2-plane/error.log
+```
+
+### 2. 构建 node-agent
 
 ```bash
 make build-nodeagent
@@ -211,22 +250,47 @@ make build-nodeagent
 
 - `./bin/v2-plane-node-agent`
 
-### 最小启动示例
+### 3. 安装 systemd 服务
+
+复制服务样例：
 
 ```bash
-export V2_PLAN_API_BASE_URL='http://127.0.0.1:9090'
-export V2_PLAN_NODE_TOKEN='替换为节点页里的 AgentToken'
-export V2_PLAN_XRAY_BINARY='xray'
-./bin/v2-plane-node-agent --mode run
+cp "$PROJECT_DIR/deploy/systemd/v2-plane-node-agent.service" /etc/systemd/system/v2-plane-node-agent.service
 ```
 
-如果只想做一次同步联调：
+然后编辑：
+
+- `/etc/systemd/system/v2-plane-node-agent.service`
+
+把里面的：
+
+- `WorkingDirectory=/path/to/v2-plane`
+- `ExecStart=/path/to/v2-plane/bin/v2-plane-node-agent --mode run`
+- `ExecStop=/path/to/v2-plane/bin/v2-plane-node-agent --mode stop`
+
+替换成你的实际部署目录。
+
+### 4. 启动服务
 
 ```bash
-export V2_PLAN_API_BASE_URL='http://127.0.0.1:9090'
-export V2_PLAN_NODE_TOKEN='替换为节点页里的 AgentToken'
-./bin/v2-plane-node-agent --once
+systemctl daemon-reload
+systemctl enable --now v2-plane-node-agent
 ```
+
+检查：
+
+```bash
+systemctl status v2-plane-node-agent
+journalctl -u v2-plane-node-agent -f
+```
+
+### 5. 部署时最容易卡住的点
+
+- `V2_PLAN_NODE_TOKEN` 不是后台节点页当前显示的那个值
+- `V2_PLAN_API_BASE_URL` 指向了错误地址，或者节点机器访问不到控制面
+- `V2_PLAN_XRAY_BINARY` 指向错误路径，机器上没有可执行的 `xray`
+- `node-agent.env` 里的日志和状态目录不存在，或者权限不对
+- `v2-plane-node-agent.service` 里的 `WorkingDirectory` / `ExecStart` / `ExecStop` 没改成真实目录
 
 `node-agent` 当前会负责：
 
