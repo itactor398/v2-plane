@@ -31,6 +31,7 @@ make verify-auth
 ```bash
 cd /opt/v2/v2-plane
 make demo-reset
+export V2_PLANE_LOCAL_ADMIN_PASSWORD='ChangeMe-Admin'
 make demo
 ```
 
@@ -38,7 +39,7 @@ make demo
 
 打开 `http://127.0.0.1:9090/login`
 
-1. `admin / admin`
+1. 本地管理员：`admin / ChangeMe-Admin`
    预期：
    - 登录成功
    - 跳转到 `/admin/dashboard`
@@ -48,19 +49,20 @@ make demo
    - 登录失败
    - 返回登录页并显示错误
 
-3. `alice / 任意密码`
+3. 演示目录默认关闭
    预期：
-   - 在演示目录启用时登录成功
-   - 跳转到 `/user`
-   - 无法访问 `/admin/dashboard`
+   - 默认共享 demo 只保留本地管理员入口
+   - `alice` / `contractor` / SSO 演示账号默认不可直接验证
+   - 如需验证演示 LDAP / SSO，需先把 `auth.demo_directory_enabled` 改为 `true`
 
-4. `contractor / 任意密码`
+4. 演示目录启用后：
    预期：
-   - 在演示目录启用时登录被拒绝
-   - 返回登录页
+   - `alice / alice-directory` 登录成功并跳转到 `/user`
+   - `contractor / contractor-directory` 登录被拒绝并返回登录页
 
 5. SSO demo
    路径：
+   - 先启用 `auth.demo_directory_enabled: true`
    - 打开 `/login/sso/enterprise`
    - 使用演示按钮
    预期：
