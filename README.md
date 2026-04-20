@@ -12,6 +12,8 @@
 
 它**不负责**重新实现代理运行时本身。实际流量转发仍继续复用 `Xray`、`sing-box`、`hysteria` 等现有生态；当前仓库已经提供了和 `Xray` 联动的最小 `node-agent`。
 
+第三方项目引用、运行时依赖和归属说明见：[`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md)
+
 ## 当前已具备能力
 
 | 模块 | 当前支持 |
