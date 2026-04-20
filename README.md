@@ -43,20 +43,6 @@ bash demo/run.sh
 - 建议显式设置 `V2_PLANE_LOCAL_ADMIN_PASSWORD`
 - 如果未显式配置密码，当前版本会回退到内置默认密码：`admin / admin`
 
-自动化验证：
-
-```bash
-cd /opt/v2/v2-plane
-make verify-auth
-```
-
-节点联动验证：
-
-```bash
-cd /opt/v2/v2-plane
-make nodeagent-once
-```
-
 ## 正式环境模式
 
 正式环境默认从主配置文件启动：
