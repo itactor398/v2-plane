@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=simple
 # Replace /path/to/v2-plane with your actual checkout or install directory.
 WorkingDirectory=/path/to/v2-plane
-EnvironmentFile=-/etc/default/v2-plane
+EnvironmentFile=-/etc/v2-plane/v2-plane.env
 ExecStart=/path/to/v2-plane/bin/v2-plane
 Restart=always
 RestartSec=5

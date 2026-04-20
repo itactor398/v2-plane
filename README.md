@@ -64,13 +64,19 @@ http://127.0.0.1:9090/login
 
 ## 正式使用：控制面怎么部署
 
+推荐按 `systemd + env 文件` 的方式部署。
+
 先记住 3 件事：
 
 - 控制面本身不需要 `xray`
 - `PostgreSQL` 只会自动建表，不会自动建库和建用户
 - 只要 `server.public_base_url` 是外部地址，就必须显式设置 `V2_PLANE_LOCAL_ADMIN_PASSWORD` 或 `V2_PLANE_LOCAL_ADMIN_PASSWORD_HASH`
 
-最小生产路径如下。
+下面这组步骤默认你已经把项目放到了某个固定目录，例如：
+
+```bash
+export PROJECT_DIR=/path/to/v2-plane
+```
 
 ### 1. 准备 PostgreSQL
 
@@ -94,39 +100,89 @@ http://127.0.0.1:9090/login
 - `auth.local_admin_enabled`
 - `auth.demo_directory_enabled=false`
 
-### 3. 设置环境变量
+### 3. 准备 env 文件
 
-生产环境不要把密码直接写进 YAML，建议通过环境变量注入：
+先准备目录：
 
 ```bash
-export V2_PLANE_LOCAL_ADMIN_PASSWORD='Strong-Admin-Password'
-export V2_PLANE_DB_PASSWORD='Replace-With-DB-Password'
-export V2_PLANE_SECRET_KEY='Replace-With-Secret-Key'
+mkdir -p /etc/v2-plane
+```
+
+复制环境变量样例：
+
+```bash
+cp "$PROJECT_DIR/deploy/systemd/v2-plane.env.example" /etc/v2-plane/v2-plane.env
+```
+
+然后编辑：
+
+- `/etc/v2-plane/v2-plane.env`
+
+至少设置这些值：
+
+```bash
+V2_PLANE_CONFIG=/path/to/v2-plane/config/control-plane.yaml
+V2_PLANE_LOCAL_ADMIN_PASSWORD=Strong-Admin-Password
+V2_PLANE_DB_PASSWORD=Replace-With-DB-Password
+V2_PLANE_SECRET_KEY=Replace-With-Secret-Key
 ```
 
 如果你还要接 LDAP / OIDC，再补：
 
 ```bash
-export V2_PLANE_LDAP_BIND_PASSWORD='Replace-With-LDAP-Password'
-export V2_PLANE_OIDC_CLIENT_SECRET='Replace-With-OIDC-Secret'
+V2_PLANE_LDAP_BIND_PASSWORD=Replace-With-LDAP-Password
+V2_PLANE_OIDC_CLIENT_SECRET=Replace-With-OIDC-Secret
 ```
 
-### 4. 启动控制面
+### 4. 构建二进制
 
 ```bash
 make build
-./bin/v2-plane
 ```
 
-如果要用 `systemd`：
+生成：
 
-- 样例文件：`./deploy/systemd/v2-plane.service`
-- 环境变量样例：`./deploy/systemd/v2-plane.env.example`
+- `./bin/v2-plane`
 
-### 5. 部署时最容易卡住的点
+### 5. 安装 systemd 服务
+
+复制服务样例：
+
+```bash
+cp "$PROJECT_DIR/deploy/systemd/v2-plane.service" /etc/systemd/system/v2-plane.service
+```
+
+然后编辑：
+
+- `/etc/systemd/system/v2-plane.service`
+
+把里面的：
+
+- `WorkingDirectory=/path/to/v2-plane`
+- `ExecStart=/path/to/v2-plane/bin/v2-plane`
+
+替换成你的实际部署目录。
+
+### 6. 启动服务
+
+```bash
+systemctl daemon-reload
+systemctl enable --now v2-plane
+```
+
+检查：
+
+```bash
+systemctl status v2-plane
+journalctl -u v2-plane -f
+```
+
+### 7. 部署时最容易卡住的点
 
 - `public_base_url` 是外部地址，但没有显式设置本地管理员密码
 - PostgreSQL 库和账号还没提前建好
+- `/etc/v2-plane/v2-plane.env` 里的 `V2_PLANE_CONFIG` 仍然指向错误路径
+- `v2-plane.service` 里的 `WorkingDirectory` / `ExecStart` 没改成真实部署目录
 - 把控制面和 `node-agent` 混在一起部署，误以为控制面也需要 `xray`
 - 已有 SQLite 数据时，直接改成 PostgreSQL 连接，期待自动迁移
 
