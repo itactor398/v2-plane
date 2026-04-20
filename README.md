@@ -64,6 +64,8 @@ go run ./cmd/server
 - 生产环境优先使用 `PostgreSQL`
 - 在对外提供服务前，显式设置本地管理员密码或哈希
 - 当配置了 `V2_PLANE_SECRET_KEY` 后，敏感配置会以密文写盘
+- 如需本地构建服务端二进制，可执行：`make build`
+- 如需部署节点执行器，见：`./docs/node-agent.md`
 - 需要应急恢复本地管理员时，可使用：
   - `V2_PLANE_FORCE_LOCAL_ADMIN=true`
   - `V2_PLANE_LOCAL_ADMIN_PASSWORD`
@@ -104,11 +106,3 @@ go run ./cmd/server
 | `V2_PLAN_REALITY_PRIVATE_KEY` | Reality 本地私钥 | 无 |
 | `V2_PLAN_REALITY_DEST` | Reality 本地 `dest` | 无 |
 | `V2_PLAN_REALITY_SERVER_NAMES` | Reality 服务名列表，逗号分隔 | 无 |
-
-## 构建
-
-```bash
-source /opt/v2/.tooling/env.sh
-cd /opt/v2/v2-plane
-go build -o bin/v2-plane ./cmd/server
-```
