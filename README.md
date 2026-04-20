@@ -130,6 +130,11 @@ make build
 ./bin/v2-plane
 ```
 
+说明：
+
+- `make build` 只构建控制面二进制 `./bin/v2-plane`
+- 如果你还需要节点侧二进制，执行 `make build-nodeagent`
+
 如果你想用自定义配置路径启动：
 
 ```bash
@@ -173,12 +178,23 @@ go run ./cmd/server
 
 ### 最小启动示例
 
+如果你想先把 `node-agent` 编译成独立二进制：
+
+```bash
+cd /opt/v2/v2-plane
+make build-nodeagent
+```
+
+编译产物路径：
+
+- `./bin/v2-plane-node-agent`
+
 ```bash
 cd /opt/v2/v2-plane
 export V2_PLAN_API_BASE_URL='http://127.0.0.1:9090'
 export V2_PLAN_NODE_TOKEN='替换为节点页里的 AgentToken'
 export V2_PLAN_XRAY_BINARY='xray'
-go run ./cmd/nodeagent --mode run
+./bin/v2-plane-node-agent --mode run
 ```
 
 如果只想做一次同步联调：
@@ -187,7 +203,14 @@ go run ./cmd/nodeagent --mode run
 cd /opt/v2/v2-plane
 export V2_PLAN_API_BASE_URL='http://127.0.0.1:9090'
 export V2_PLAN_NODE_TOKEN='替换为节点页里的 AgentToken'
-go run ./cmd/nodeagent --once
+./bin/v2-plane-node-agent --once
+```
+
+如果你只是临时联调，也可以不编译，直接运行：
+
+```bash
+cd /opt/v2/v2-plane
+go run ./cmd/nodeagent --mode run
 ```
 
 `node-agent` 当前会负责：
