@@ -16,8 +16,6 @@
 
 ## 当前已实现内容
 
-项目已经不是空骨架。
-
 当前已经支持的核心能力：
 
 | 模块 | 支持能力 |
@@ -50,35 +48,22 @@
 
 - `PostgreSQL`
 
-## 运行
-
-```bash
-source /opt/v2/.tooling/env.sh
-cd /opt/v2/v2-plane
-go run ./cmd/server
-```
-
-默认监听地址：
-
-- `0.0.0.0:9090`
-
-## 本地 Demo 验证
+## Demo 模式
 
 如果你想隔离验证当前认证 / 权限控制流程，可以直接使用独立 SQLite demo：
 
 ```bash
 cd /opt/v2/v2-plane
+export V2_PLANE_LOCAL_ADMIN_PASSWORD='ChangeMe-Admin'
 bash demo/run.sh
 ```
 
 默认本地管理员账号：
 
-- 当前模板建议启动前显式设置：
-  - `V2_PLANE_LOCAL_ADMIN_PASSWORD='ChangeMe-Admin'`
 - 如果未显式配置密码，当前版本会回退到内置默认密码：
   - 本地管理员：`admin / admin`
 
-说明：
+Demo 使用：
 
 - `demo/control-plane.sqlite.yaml` 已整理为可共享模板，不再携带真实 LDAP / OIDC / DB secret
 - demo 默认只保留本地管理员入口，LDAP / OIDC 默认关闭，外部目录字段留空
@@ -125,6 +110,32 @@ make nodeagent-once
 - 仓库已提供 `node-agent` 日志轮转样例：
   - `./deploy/logrotate/v2-plane-node-agent.conf`
   - 说明：`./docs/node-agent-logrotate.md`
+
+## 正式环境模式
+
+正式环境默认从主配置文件启动：
+
+```bash
+source /opt/v2/.tooling/env.sh
+cd /opt/v2/v2-plane
+go run ./cmd/server
+```
+
+主配置文件与默认数据路径：
+
+- 配置文件：`./config/control-plane.yaml`
+- 默认数据库：`./data/control-plane.db`
+- 默认监听：`0.0.0.0:9090`
+
+正式环境建议：
+
+- 生产环境优先使用 `PostgreSQL`
+- 在对外提供服务前，显式设置本地管理员密码或哈希
+- 当配置了 `V2_PLANE_SECRET_KEY` 后，敏感配置会以密文写盘
+- 需要应急恢复本地管理员时，可使用：
+  - `V2_PLANE_FORCE_LOCAL_ADMIN=true`
+  - `V2_PLANE_LOCAL_ADMIN_PASSWORD`
+  - `V2_PLANE_LOCAL_ADMIN_PASSWORD_HASH`
 
 ## 构建
 
