@@ -63,66 +63,54 @@ http://127.0.0.1:9090/login
 
 ## 正式使用：控制面怎么部署
 
-下面是控制面的最小部署流程。仓库目前没有提供一键安装器，因此最稳妥的方式是按配置文件和启动命令手动落地。
+先记住 3 件事：
 
-### 1. 准备配置文件
+- 控制面本身不需要 `xray`
+- `PostgreSQL` 只会自动建表，不会自动建库和建用户
+- 只要 `server.public_base_url` 是外部地址，就必须显式设置 `V2_PLANE_LOCAL_ADMIN_PASSWORD` 或 `V2_PLANE_LOCAL_ADMIN_PASSWORD_HASH`
 
-你可以直接编辑：
+最小生产路径如下。
+
+### 1. 准备 PostgreSQL
+
+先手动创建数据库和账号。项目不会自动创建它们。
+
+### 2. 准备配置文件
+
+编辑：
 
 - `./config/control-plane.yaml`
 
-也可以参考样例：
+也可以参考：
 
 - `./config/control-plane.example.yaml`
 
-至少需要确认这些字段：
+生产环境至少确认这些字段：
 
-- `server.listen`
-  控制面监听地址，默认是 `0.0.0.0:9090`
 - `server.public_base_url`
-  控制面对外可访问地址。登录回调、订阅地址和外部访问都依赖它
-- `database.driver`
-  本地可用 `sqlite`，生产环境建议 `postgres`
-- `database.sqlite_path`
-  使用 `sqlite` 时的数据库文件路径
+- `database.driver=postgres`
 - `database.host` / `port` / `database` / `username`
-  使用 `postgres` 时的连接参数
 - `auth.local_admin_enabled`
-  是否启用本地管理员入口
-- `auth.demo_directory_enabled`
-  生产环境必须保持 `false`
-- `auth.ldap_*` / `auth.oidc_*`
-  如果需要企业认证，在这里配置
+- `auth.demo_directory_enabled=false`
 
-### 2. 注入敏感信息
+### 3. 设置环境变量
 
-生产环境建议通过环境变量注入密码和 secret，不要把明文直接写入 YAML：
+生产环境不要把密码直接写进 YAML，建议通过环境变量注入：
 
 ```bash
 export V2_PLANE_LOCAL_ADMIN_PASSWORD='Strong-Admin-Password'
 export V2_PLANE_DB_PASSWORD='Replace-With-DB-Password'
-export V2_PLANE_LDAP_BIND_PASSWORD='Replace-With-LDAP-Password'
-export V2_PLANE_OIDC_CLIENT_SECRET='Replace-With-OIDC-Secret'
 export V2_PLANE_SECRET_KEY='Replace-With-Secret-Key'
 ```
 
-说明：
-
-- `V2_PLANE_LOCAL_ADMIN_PASSWORD` 或 `V2_PLANE_LOCAL_ADMIN_PASSWORD_HASH`
-  用来覆盖本地管理员密码
-- `V2_PLANE_SECRET_KEY`
-  用来加解密数据库、LDAP、OIDC 等敏感配置；如果后台已经保存了密文字段，启动时必须提供它
-
-### 3. 启动控制面
-
-开发态直接运行：
+如果你还要接 LDAP / OIDC，再补：
 
 ```bash
-cd /opt/v2/v2-plane
-go run ./cmd/server
+export V2_PLANE_LDAP_BIND_PASSWORD='Replace-With-LDAP-Password'
+export V2_PLANE_OIDC_CLIENT_SECRET='Replace-With-OIDC-Secret'
 ```
 
-或者先构建再启动：
+### 4. 启动控制面
 
 ```bash
 cd /opt/v2/v2-plane
@@ -130,44 +118,25 @@ make build
 ./bin/v2-plane
 ```
 
-说明：
+如果要用 `systemd`：
 
-- `make build` 只构建控制面二进制 `./bin/v2-plane`
-- 如果你还需要节点侧二进制，执行 `make build-nodeagent`
+- 样例文件：`./deploy/systemd/v2-plane.service`
+- 环境变量样例：`./deploy/systemd/v2-plane.env.example`
 
-如果你想用自定义配置路径启动：
+### 5. 部署时最容易卡住的点
 
-```bash
-cd /opt/v2/v2-plane
-export V2_PLANE_CONFIG='/path/to/control-plane.yaml'
-go run ./cmd/server
-```
+- `public_base_url` 是外部地址，但没有显式设置本地管理员密码
+- PostgreSQL 库和账号还没提前建好
+- 把控制面和 `node-agent` 混在一起部署，误以为控制面也需要 `xray`
+- 已有 SQLite 数据时，直接改成 PostgreSQL 连接，期待自动迁移
 
-### 4. 首次登录后建议按这个顺序配置
-
-1. 先确认本地管理员可以稳定登录。
-2. 在后台完成 LDAP 或 OIDC 配置联调。
-3. 配置权限规则，确认默认拒绝策略符合预期。
-4. 创建订阅模板并分配节点。
-5. 新增节点，复制 `AgentToken`，再去部署节点侧 `node-agent`。
-
-### 5. 生产环境注意事项
-
-- 对外部署时，`server.public_base_url` 不应再是本地地址。
-- 只要 `public_base_url` 是外部地址，服务启动时就会拒绝以下不安全配置：
-  - 仍然依赖默认本地管理员密码
-  - `auth.demo_directory_enabled` 仍为 `true`
-- 生产环境建议使用 `PostgreSQL`，不要长期使用 Demo 的 `SQLite`
-- 建议把控制面放在反向代理之后，由反向代理负责 TLS
-- 建议把进程托管给 `systemd`、`supervisord` 或其他进程管理器
-- 如果使用仓库内的 `systemd` 样例，先执行 `make build build-nodeagent` 生成对应二进制
-- 仓库内已提供 `systemd` 样例：`./deploy/systemd/v2-plane.service`、`./deploy/systemd/v2-plane-node-agent.service`
+首次登录后再去后台完成 LDAP / OIDC、权限规则、订阅模板和节点配置。
 
 ## 节点怎么接入：`node-agent`
 
-如果你只想先体验后台、认证、权限和订阅，`node-agent` 不是必需的。
+如果你只想先跑后台、认证和订阅，`node-agent` 不是必需的。
 
-如果你要把节点真正接到控制面，最小流程是：
+只有在你要把真实节点接进来时，才需要部署 `node-agent`。
 
 ### 前置条件
 
@@ -176,18 +145,18 @@ go run ./cmd/server
 - 你已经从节点页复制到了该节点的 `AgentToken`
 - 节点机器上可以执行 `xray`，当前仓库接入的 `xray-core` 版本是 `v1.260327.0`，节点侧建议优先使用同版本或兼容版本的 `xray` 二进制
 
-### 最小启动示例
-
-如果你想先把 `node-agent` 编译成独立二进制：
+### 构建 node-agent
 
 ```bash
 cd /opt/v2/v2-plane
 make build-nodeagent
 ```
 
-编译产物路径：
+生成：
 
 - `./bin/v2-plane-node-agent`
+
+### 最小启动示例
 
 ```bash
 cd /opt/v2/v2-plane
@@ -204,13 +173,6 @@ cd /opt/v2/v2-plane
 export V2_PLAN_API_BASE_URL='http://127.0.0.1:9090'
 export V2_PLAN_NODE_TOKEN='替换为节点页里的 AgentToken'
 ./bin/v2-plane-node-agent --once
-```
-
-如果你只是临时联调，也可以不编译，直接运行：
-
-```bash
-cd /opt/v2/v2-plane
-go run ./cmd/nodeagent --mode run
 ```
 
 `node-agent` 当前会负责：
