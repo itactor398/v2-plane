@@ -268,7 +268,7 @@
               <td><span class="badge badge-soft">{{ .ClientType }}</span></td>
               <td>{{ if .Enabled }}<span class="badge badge-ok">已启用</span>{{ else }}<span class="badge badge-off">已停用</span>{{ end }}</td>
               <td>{{ if .AssignedNodeIDs }}指定 {{ len .AssignedNodeIDs }} 个节点{{ else }}全部启用节点{{ end }}</td>
-              <td>{{ if .Rules }}{{ join .Rules " / " }}{{ else if .Description }}{{ .Description }}{{ else }}-{{ end }}</td>
+              <td>{{ if .Description }}{{ .Description }}{{ else }}-{{ end }}</td>
               <td>
                 <div class="actions">
                   <button
@@ -279,7 +279,6 @@
                     data-client-type="{{ .ClientType }}"
                     data-enabled="{{ if .Enabled }}true{{ else }}false{{ end }}"
                     data-description="{{ .Description }}"
-                    data-rules="{{ range $i, $v := .Rules }}{{ if $i }}&#10;{{ end }}{{ $v }}{{ end }}"
                     data-proxy-groups-raw="{{ .ProxyGroupsRaw }}"
                     data-rules-raw="{{ .RulesRaw }}"
                     data-assigned-node-ids="{{ joinInt64CSV .AssignedNodeIDs }}"
@@ -319,6 +318,7 @@
         <form method="post" action="/admin/subscriptions/create" data-profile-form="clash">
           <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
           <input type="hidden" name="client_type" value="clash">
+          <input type="hidden" name="rules" value="默认规则">
           <div class="form">
             <div class="field">
               <label>模板名称</label>
@@ -336,7 +336,7 @@
             </div>
             <div class="field" style="grid-column:1 / -1;">
               <label>模板说明</label>
-              <input type="text" name="rules">
+              <input type="text" name="description">
             </div>
             <div class="field" style="grid-column:1 / -1;">
               <label>Proxy Groups（Clash）</label>
@@ -379,6 +379,7 @@
         <form method="post" action="/admin/subscriptions/create" data-profile-form="singbox" hidden>
           <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
           <input type="hidden" name="client_type" value="singbox">
+          <input type="hidden" name="rules" value="">
           <div class="form">
             <div class="field">
               <label>模板名称</label>
@@ -396,7 +397,7 @@
             </div>
             <div class="field">
               <label>模板说明</label>
-              <input type="text" name="rules">
+              <input type="text" name="description">
             </div>
             <div class="field" style="grid-column:1 / -1;">
               <label>节点分配</label>
@@ -428,6 +429,7 @@
         <form method="post" action="/admin/subscriptions/create" data-profile-form="v2ray" hidden>
           <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
           <input type="hidden" name="client_type" value="v2ray">
+          <input type="hidden" name="rules" value="">
           <div class="form">
             <div class="field">
               <label>模板名称</label>
@@ -445,7 +447,7 @@
             </div>
             <div class="field">
               <label>模板说明</label>
-              <input type="text" name="rules">
+              <input type="text" name="description">
             </div>
             <div class="field" style="grid-column:1 / -1;">
               <label>节点分配</label>
@@ -493,6 +495,7 @@
           <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
           <input type="hidden" name="profile_id">
           <input type="hidden" name="client_type" value="clash">
+          <input type="hidden" name="rules" value="">
           <div class="form">
             <div class="field">
               <label>模板名称</label>
@@ -510,7 +513,7 @@
             </div>
             <div class="field" style="grid-column:1 / -1;">
               <label>模板说明</label>
-              <input type="text" name="rules">
+              <input type="text" name="description">
             </div>
             <div class="field" style="grid-column:1 / -1;">
               <label>Proxy Groups（Clash）</label>
@@ -554,6 +557,7 @@
           <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
           <input type="hidden" name="profile_id">
           <input type="hidden" name="client_type" value="singbox">
+          <input type="hidden" name="rules" value="">
           <div class="form">
             <div class="field">
               <label>模板名称</label>
@@ -571,7 +575,7 @@
             </div>
             <div class="field">
               <label>模板说明</label>
-              <input type="text" name="rules">
+              <input type="text" name="description">
             </div>
             <div class="field" style="grid-column:1 / -1;">
               <label>节点分配</label>
@@ -604,6 +608,7 @@
           <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
           <input type="hidden" name="profile_id">
           <input type="hidden" name="client_type" value="v2ray">
+          <input type="hidden" name="rules" value="">
           <div class="form">
             <div class="field">
               <label>模板名称</label>
@@ -621,7 +626,7 @@
             </div>
             <div class="field">
               <label>模板说明</label>
-              <input type="text" name="rules">
+              <input type="text" name="description">
             </div>
             <div class="field" style="grid-column:1 / -1;">
               <label>节点分配</label>
@@ -677,11 +682,15 @@
     }
 
     function fillClashExample(scope) {
-      const rulesTagField = scope.querySelector('input[name="rules"]');
+      const rulesTagField = scope.querySelector('input[type="hidden"][name="rules"]');
+      const descriptionField = scope.querySelector('input[name="description"]');
       const groupsField = scope.querySelector('textarea[name="proxy_groups_raw"]');
       const rulesField = scope.querySelector('textarea[name="rules_raw"]');
       if (rulesTagField) {
         rulesTagField.value = '默认规则 / 示例私有域名直连 / AI 分流 / 媒体分流';
+      }
+      if (descriptionField && !descriptionField.value.trim()) {
+        descriptionField.value = '适用于 Clash Meta / Mihomo';
       }
       if (groupsField) {
         groupsField.value = `- name: 👉节点选择
@@ -801,9 +810,9 @@
       form.querySelector('input[name="name"]').value = button.dataset.name;
       form.querySelector('select[name="enabled"]').value = button.dataset.enabled;
 
-      const rulesField = form.querySelector('input[name="rules"]');
-      if (rulesField) {
-        rulesField.value = button.dataset.rules || button.dataset.description || '';
+      const descriptionField = form.querySelector('input[name="description"]');
+      if (descriptionField) {
+        descriptionField.value = button.dataset.description || '';
       }
       const proxyGroupsField = form.querySelector('textarea[name="proxy_groups_raw"]');
       if (proxyGroupsField) {

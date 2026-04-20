@@ -1581,14 +1581,13 @@ func (s *Server) handleSubscriptionProfileCreate(w http.ResponseWriter, r *http.
 	if !requireCSRF(w, r) {
 		return
 	}
-	rules := singleLineProfileNotes(r)
 	assignedNodeIDs := parseSelectedNodeIDs(r)
 	enabled := r.FormValue("enabled") != "false"
 	if err := s.subService.CreateProfile(
 		r.FormValue("name"),
 		r.FormValue("client_type"),
 		r.FormValue("description"),
-		rules,
+		nil,
 		r.FormValue("proxy_groups_raw"),
 		r.FormValue("rules_raw"),
 		assignedNodeIDs,
@@ -1615,7 +1614,6 @@ func (s *Server) handleSubscriptionProfileUpdate(w http.ResponseWriter, r *http.
 		return
 	}
 	id, _ := strconv.ParseInt(r.FormValue("profile_id"), 10, 64)
-	rules := singleLineProfileNotes(r)
 	assignedNodeIDs := parseSelectedNodeIDs(r)
 	enabled := r.FormValue("enabled") == "true"
 	if err := s.subService.UpdateProfile(
@@ -1623,7 +1621,7 @@ func (s *Server) handleSubscriptionProfileUpdate(w http.ResponseWriter, r *http.
 		r.FormValue("name"),
 		r.FormValue("client_type"),
 		r.FormValue("description"),
-		rules,
+		nil,
 		r.FormValue("proxy_groups_raw"),
 		r.FormValue("rules_raw"),
 		assignedNodeIDs,
@@ -1870,28 +1868,6 @@ func splitLines(value string) []string {
 		}
 	}
 	return out
-}
-
-func singleLineProfileNotes(r *http.Request) []string {
-	if r == nil {
-		return nil
-	}
-	_ = r.ParseForm()
-	values := r.Form["rules"]
-	if len(values) == 0 {
-		values = []string{r.FormValue("rules")}
-	}
-
-	parts := make([]string, 0, len(values))
-	for _, value := range values {
-		for _, line := range splitLines(value) {
-			parts = append(parts, line)
-		}
-	}
-	if len(parts) == 0 {
-		return nil
-	}
-	return []string{strings.Join(parts, " ")}
 }
 
 func parseSelectedNodeIDs(r *http.Request) []int64 {

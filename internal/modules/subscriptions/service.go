@@ -67,7 +67,6 @@ func NewService(store storage.Store, userService *users.Service, nodeService *no
 				Name:           "Clash Meta 标准",
 				ClientType:     "clash",
 				Enabled:        true,
-				Rules:          []string{"默认规则", "示例私有域名直连"},
 				ProxyGroupsRaw: "- name: Proxy\n  type: select\n  proxies:\n    - Auto\n    - '{{ALL_NODES}}'\n    - DIRECT\n",
 				RulesRaw:       "- GEOIP,PRIVATE,DIRECT\n- DOMAIN-SUFFIX,internal.example.com,DIRECT\n- DOMAIN-SUFFIX,home.arpa,DIRECT\n- MATCH,Proxy\n",
 				Description:    "适用于 Clash Meta / Mihomo",
@@ -149,7 +148,7 @@ func (s *Service) QueryProfiles(query storage.SubscriptionProfileListQuery) ([]C
 			}
 		}
 		if search != "" {
-			haystack := strings.ToLower(strings.TrimSpace(profile.Name + " " + profile.Description + " " + strings.Join(profile.Rules, " ") + " " + profile.ProxyGroupsRaw + " " + profile.RulesRaw))
+			haystack := strings.ToLower(strings.TrimSpace(profile.Name + " " + profile.Description + " " + profile.ProxyGroupsRaw + " " + profile.RulesRaw))
 			if !strings.Contains(haystack, search) {
 				continue
 			}
@@ -243,9 +242,6 @@ func (s *Service) CreateProfile(name, clientType, description string, rules []st
 	if !supportedProfileClientType(clientType) {
 		return fmt.Errorf("不支持的客户端类型")
 	}
-	if profileSupportsRules(clientType) && len(rules) == 0 {
-		return fmt.Errorf("Clash 模板规则不能为空")
-	}
 	if profileSupportsRules(clientType) {
 		if _, err := parseProxyGroupsRaw(proxyGroupsRaw, s.filterNodesForAssignment(s.nodeService.Enabled(), assignedNodeIDs)); err != nil {
 			return err
@@ -292,9 +288,6 @@ func (s *Service) UpdateProfile(id int64, name, clientType, description string, 
 	}
 	if !supportedProfileClientType(clientType) {
 		return fmt.Errorf("不支持的客户端类型")
-	}
-	if profileSupportsRules(clientType) && len(rules) == 0 {
-		return fmt.Errorf("Clash 模板规则不能为空")
 	}
 	if profileSupportsRules(clientType) {
 		if _, err := parseProxyGroupsRaw(proxyGroupsRaw, s.filterNodesForAssignment(s.nodeService.Enabled(), assignedNodeIDs)); err != nil {
@@ -839,9 +832,6 @@ func (s *Service) renderUniversal(sub *UserSubscription, user *users.User, nodeL
 		"# generated: "+generatedAt,
 		"# available nodes: "+fmt.Sprintf("%d", len(nodeList)),
 	)
-	if profile != nil && len(profile.Rules) > 0 {
-		lines = append(lines, "# rule-pack: "+strings.Join(profile.Rules, " / "))
-	}
 	lines = append(lines, "", "# links")
 	lines = append(lines, s.shareLinks(user, nodeList)...)
 	return strings.Join(lines, "\n") + "\n"
@@ -855,9 +845,6 @@ func (s *Service) renderShareLinks(_ *UserSubscription, user *users.User, nodeLi
 	)
 	if profile != nil {
 		lines = append(lines, "# template: "+profile.Name)
-		if len(profile.Rules) > 0 {
-			lines = append(lines, "# rules: "+strings.Join(profile.Rules, " / "))
-		}
 	}
 	lines = append(lines, s.shareLinks(user, nodeList)...)
 	return strings.Join(lines, "\n") + "\n"
@@ -1156,12 +1143,6 @@ func clashRules(profile *ClientProfile) []string {
 		"GEOIP,PRIVATE,DIRECT",
 		"DOMAIN,localhost,DIRECT",
 	}
-	if hasRule(profile, "示例私有域名直连") {
-		rules = append(rules,
-			"DOMAIN-SUFFIX,internal.example.com,DIRECT",
-			"DOMAIN-SUFFIX,home.arpa,DIRECT",
-		)
-	}
 	rules = append(rules, "MATCH,Proxy")
 	return rules
 }
@@ -1203,18 +1184,6 @@ func singBoxRules(profile *ClientProfile) []map[string]any {
 		},
 	}
 	return rules
-}
-
-func hasRule(profile *ClientProfile, rule string) bool {
-	if profile == nil {
-		return false
-	}
-	for _, item := range profile.Rules {
-		if item == rule {
-			return true
-		}
-	}
-	return false
 }
 
 func parseProxyGroupsRaw(raw string, nodeList []nodes.Node) ([]map[string]any, error) {
@@ -1344,17 +1313,7 @@ func normalizeProfileYAML(value string) string {
 }
 
 func normalizeProfileRules(rules []string) []string {
-	out := make([]string, 0, len(rules))
-	for _, rule := range rules {
-		rule = strings.TrimSpace(rule)
-		if rule != "" {
-			out = append(out, rule)
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
+	return nil
 }
 
 func normalizeProfileClientType(clientType string) string {
@@ -1376,11 +1335,10 @@ func profileSupportsRules(clientType string) bool {
 
 func normalizeProfileConfigByClientType(clientType string, rules []string, proxyGroupsRaw, rulesRaw string) ([]string, string, string) {
 	clientType = normalizeProfileClientType(clientType)
-	rules = normalizeProfileRules(rules)
 	if !profileSupportsRules(clientType) {
 		return nil, "", ""
 	}
-	return rules, normalizeProfileYAML(proxyGroupsRaw), normalizeProfileYAML(rulesRaw)
+	return nil, normalizeProfileYAML(proxyGroupsRaw), normalizeProfileYAML(rulesRaw)
 }
 
 func normalizeClientProfile(profile ClientProfile) ClientProfile {
