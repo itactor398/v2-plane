@@ -128,25 +128,25 @@ func newService(cfg config.AuditConfig, seedDemo bool) *Service {
 	accessRecords := []AccessRecord{}
 	if seedDemo {
 		logs = []Log{
-			{Time: now.Format("2006-01-02 15:04:05"), EventType: "auth.login", Result: "success", Message: "alice@company.com login success"},
-			{Time: now.Add(-30 * time.Minute).Format("2006-01-02 15:04:05"), EventType: "permission.rule.create", Result: "success", Message: "admin@local created permission rule 产研登录组"},
+			{Time: now.Format("2006-01-02 15:04:05"), EventType: "auth.login", Result: "success", Message: "alice@example.com login success"},
+			{Time: now.Add(-30 * time.Minute).Format("2006-01-02 15:04:05"), EventType: "permission.rule.create", Result: "success", Message: "admin@local created permission rule Example Access Group"},
 			{Time: now.Add(-2 * time.Hour).Format("2006-01-02 15:04:05"), EventType: "subscription.profile.update", Result: "success", Message: "admin@local updated subscription profile 2"},
 		}
 		traffic = []TrafficRecord{
-			{Time: now.Add(-25 * time.Minute).Format("2006-01-02 15:04:05"), UserEmail: "alice@company.com", NodeName: "上海 IEPL 01", UploadMB: 120, DownloadMB: 860, RequestCount: 1240, SourceIP: "10.0.1.25", Location: "Shanghai"},
-			{Time: now.Add(-2 * time.Hour).Format("2006-01-02 15:04:05"), UserEmail: "admin@local", NodeName: "香港 BGP 02", UploadMB: 45, DownloadMB: 210, RequestCount: 320, SourceIP: "10.0.0.8", Location: "Hong Kong"},
-			{Time: now.Add(-5 * time.Hour).Format("2006-01-02 15:04:05"), UserEmail: "alice@company.com", NodeName: "香港 BGP 02", UploadMB: 88, DownloadMB: 402, RequestCount: 780, SourceIP: "10.0.1.25", Location: "Hong Kong"},
-			{Time: now.Add(-27 * time.Hour).Format("2006-01-02 15:04:05"), UserEmail: "admin@local", NodeName: "上海 IEPL 01", UploadMB: 33, DownloadMB: 160, RequestCount: 210, SourceIP: "10.0.0.8", Location: "Shanghai"},
+			{Time: now.Add(-25 * time.Minute).Format("2006-01-02 15:04:05"), UserEmail: "alice@example.com", NodeName: "Tokyo Edge 01", UploadMB: 120, DownloadMB: 860, RequestCount: 1240, SourceIP: "10.0.1.25", Location: "Tokyo"},
+			{Time: now.Add(-2 * time.Hour).Format("2006-01-02 15:04:05"), UserEmail: "admin@local", NodeName: "Frankfurt Edge 02", UploadMB: 45, DownloadMB: 210, RequestCount: 320, SourceIP: "10.0.0.8", Location: "Frankfurt"},
+			{Time: now.Add(-5 * time.Hour).Format("2006-01-02 15:04:05"), UserEmail: "alice@example.com", NodeName: "Frankfurt Edge 02", UploadMB: 88, DownloadMB: 402, RequestCount: 780, SourceIP: "10.0.1.25", Location: "Frankfurt"},
+			{Time: now.Add(-27 * time.Hour).Format("2006-01-02 15:04:05"), UserEmail: "admin@local", NodeName: "Tokyo Edge 01", UploadMB: 33, DownloadMB: 160, RequestCount: 210, SourceIP: "10.0.0.8", Location: "Tokyo"},
 		}
 		onlineIPs = []OnlineSession{
-			{Time: now.Add(-10 * time.Minute).Format("2006-01-02 15:04:05"), UserEmail: "alice@company.com", NodeName: "上海 IEPL 01", SourceIP: "10.0.1.25", LastSeenAt: now.Add(-2 * time.Minute).Format("2006-01-02 15:04:05"), Location: "Shanghai"},
+			{Time: now.Add(-10 * time.Minute).Format("2006-01-02 15:04:05"), UserEmail: "alice@example.com", NodeName: "Tokyo Edge 01", SourceIP: "10.0.1.25", LastSeenAt: now.Add(-2 * time.Minute).Format("2006-01-02 15:04:05"), Location: "Tokyo"},
 		}
 		nodeAudit = []NodeAuditEvent{
-			{Time: now.Add(-1 * time.Minute).Format("2006-01-02 15:04:05"), NodeName: "上海 IEPL 01", Level: "info", EventType: "runtime.reload", Message: "xray config reloaded", Detail: "sync once completed"},
+			{Time: now.Add(-1 * time.Minute).Format("2006-01-02 15:04:05"), NodeName: "Tokyo Edge 01", Level: "info", EventType: "runtime.reload", Message: "xray config reloaded", Detail: "sync once completed"},
 		}
 		accessRecords = []AccessRecord{
-			{Time: now.Add(-4 * time.Minute).Format("2006-01-02 15:04:05"), UserEmail: "alice@company.com", NodeName: "上海 IEPL 01", SourceIP: "10.0.1.25", Target: "tcp:chat.openai.com:443", TargetHost: "chat.openai.com", TargetPort: "443", Network: "tcp", Status: "accepted", Detour: "inbound-main >> direct"},
-			{Time: now.Add(-9 * time.Minute).Format("2006-01-02 15:04:05"), UserEmail: "alice@company.com", NodeName: "香港 BGP 02", SourceIP: "10.0.1.25", Target: "udp:8.8.8.8:53", TargetIP: "8.8.8.8", TargetPort: "53", Network: "udp", Status: "accepted", Detour: "inbound-main >> direct"},
+			{Time: now.Add(-4 * time.Minute).Format("2006-01-02 15:04:05"), UserEmail: "alice@example.com", NodeName: "Tokyo Edge 01", SourceIP: "10.0.1.25", Target: "tcp:chat.openai.com:443", TargetHost: "chat.openai.com", TargetPort: "443", Network: "tcp", Status: "accepted", Detour: "inbound-main >> direct"},
+			{Time: now.Add(-9 * time.Minute).Format("2006-01-02 15:04:05"), UserEmail: "alice@example.com", NodeName: "Frankfurt Edge 02", SourceIP: "10.0.1.25", Target: "udp:8.8.8.8:53", TargetIP: "8.8.8.8", TargetPort: "53", Network: "udp", Status: "accepted", Detour: "inbound-main >> direct"},
 		}
 	}
 	s := &Service{

@@ -11,30 +11,30 @@ func TestEvaluateUsesRulePriority(t *testing.T) {
 	service := NewService(storage.NewMemoryStore())
 
 	adminDecision := service.Evaluate(Identity{
-		Email:    "admin@company.com",
+		Email:    "admin@example.com",
 		UserName: "平台管理员",
-		OUDN:     "OU=IT,OU=Employees,DC=company,DC=com",
-		GroupDNs: []string{"CN=VPN-Platform-Admins,OU=Groups,DC=company,DC=com"},
+		OUDN:     "OU=IT,OU=Employees,DC=example,DC=com",
+		GroupDNs: []string{"CN=VPN-Platform-Admins,OU=Groups,DC=example,DC=com"},
 	})
 	if !adminDecision.Allowed || !adminDecision.IsAdmin {
 		t.Fatalf("expected admin access, got %+v", adminDecision)
 	}
 
 	userDecision := service.Evaluate(Identity{
-		Email:    "alice@company.com",
+		Email:    "alice@example.com",
 		UserName: "Alice",
-		OUDN:     "OU=产品研发,OU=Employees,DC=company,DC=com",
-		GroupDNs: []string{"CN=VPN-Users,OU=Groups,DC=company,DC=com"},
+		OUDN:     "OU=产品研发,OU=Employees,DC=example,DC=com",
+		GroupDNs: []string{"CN=VPN-Users,OU=Groups,DC=example,DC=com"},
 	})
 	if !userDecision.Allowed || userDecision.IsAdmin {
 		t.Fatalf("expected allow without admin, got %+v", userDecision)
 	}
 
 	denyDecision := service.Evaluate(Identity{
-		Email:    "contractor@company.com",
+		Email:    "contractor@example.com",
 		UserName: "外包账号",
-		OUDN:     "OU=Contractors,DC=company,DC=com",
-		GroupDNs: []string{"CN=Contractors,OU=Groups,DC=company,DC=com"},
+		OUDN:     "OU=Contractors,DC=example,DC=com",
+		GroupDNs: []string{"CN=Contractors,OU=Groups,DC=example,DC=com"},
 	})
 	if denyDecision.Allowed {
 		t.Fatalf("expected deny decision, got %+v", denyDecision)
@@ -45,10 +45,10 @@ func TestEvaluateDefaultsToDeny(t *testing.T) {
 	service := NewService(storage.NewMemoryStore())
 
 	decision := service.Evaluate(Identity{
-		Email:    "hr@company.com",
+		Email:    "hr@example.com",
 		UserName: "HR",
-		OUDN:     "OU=HR,OU=Employees,DC=company,DC=com",
-		GroupDNs: []string{"CN=HR,OU=Groups,DC=company,DC=com"},
+		OUDN:     "OU=HR,OU=Employees,DC=example,DC=com",
+		GroupDNs: []string{"CN=HR,OU=Groups,DC=example,DC=com"},
 	})
 	if decision.Allowed {
 		t.Fatalf("expected default deny, got %+v", decision)
@@ -60,15 +60,15 @@ func TestEvaluateDefaultsToDeny(t *testing.T) {
 
 func TestEvaluateUsesFirstMatchingRuleOrder(t *testing.T) {
 	service := NewService(storage.NewMemoryStore(), config.AuthConfig{DemoDirectoryEnabled: false})
-	if err := service.Create("先允许", "用户", "alice@company.com", "允许登录", true); err != nil {
+	if err := service.Create("先允许", "用户", "alice@example.com", "允许登录", true); err != nil {
 		t.Fatalf("create allow rule: %v", err)
 	}
-	if err := service.Create("后拒绝", "用户", "alice@company.com", "拒绝登录", true); err != nil {
+	if err := service.Create("后拒绝", "用户", "alice@example.com", "拒绝登录", true); err != nil {
 		t.Fatalf("create deny rule: %v", err)
 	}
 
 	decision := service.Evaluate(Identity{
-		Email:    "alice@company.com",
+		Email:    "alice@example.com",
 		UserName: "Alice",
 	})
 	if !decision.Allowed || decision.Reason != "命中允许规则：先允许" {
@@ -78,10 +78,10 @@ func TestEvaluateUsesFirstMatchingRuleOrder(t *testing.T) {
 
 func TestReorderChangesRulePriority(t *testing.T) {
 	service := NewService(storage.NewMemoryStore(), config.AuthConfig{DemoDirectoryEnabled: false})
-	if err := service.Create("先允许", "用户", "alice@company.com", "允许登录", true); err != nil {
+	if err := service.Create("先允许", "用户", "alice@example.com", "允许登录", true); err != nil {
 		t.Fatalf("create allow rule: %v", err)
 	}
-	if err := service.Create("后拒绝", "用户", "alice@company.com", "拒绝登录", true); err != nil {
+	if err := service.Create("后拒绝", "用户", "alice@example.com", "拒绝登录", true); err != nil {
 		t.Fatalf("create deny rule: %v", err)
 	}
 
@@ -94,7 +94,7 @@ func TestReorderChangesRulePriority(t *testing.T) {
 	}
 
 	decision := service.Evaluate(Identity{
-		Email:    "alice@company.com",
+		Email:    "alice@example.com",
 		UserName: "Alice",
 	})
 	if decision.Allowed || decision.Reason != "命中拒绝规则：后拒绝" {
@@ -104,52 +104,52 @@ func TestReorderChangesRulePriority(t *testing.T) {
 
 func TestCreateRejectsDuplicateRuleNames(t *testing.T) {
 	service := NewService(storage.NewMemoryStore(), config.AuthConfig{DemoDirectoryEnabled: false})
-	if err := service.Create("重复规则", "用户", "alice@company.com", "允许登录", true); err != nil {
+	if err := service.Create("重复规则", "用户", "alice@example.com", "允许登录", true); err != nil {
 		t.Fatalf("create first rule: %v", err)
 	}
-	if err := service.Create("重复规则", "用户", "bob@company.com", "拒绝登录", true); err == nil {
+	if err := service.Create("重复规则", "用户", "bob@example.com", "拒绝登录", true); err == nil {
 		t.Fatal("expected duplicate rule name to be rejected")
 	}
 }
 
 func TestUpdateRejectsDuplicateRuleNames(t *testing.T) {
 	service := NewService(storage.NewMemoryStore(), config.AuthConfig{DemoDirectoryEnabled: false})
-	if err := service.Create("规则A", "用户", "alice@company.com", "允许登录", true); err != nil {
+	if err := service.Create("规则A", "用户", "alice@example.com", "允许登录", true); err != nil {
 		t.Fatalf("create first rule: %v", err)
 	}
-	if err := service.Create("规则B", "用户", "bob@company.com", "拒绝登录", true); err != nil {
+	if err := service.Create("规则B", "用户", "bob@example.com", "拒绝登录", true); err != nil {
 		t.Fatalf("create second rule: %v", err)
 	}
 	rules := service.Rules()
 	if len(rules) != 2 {
 		t.Fatalf("expected 2 rules, got %d", len(rules))
 	}
-	if err := service.Update(rules[1].ID, "规则A", "用户", "bob@company.com", "拒绝登录", true); err == nil {
+	if err := service.Update(rules[1].ID, "规则A", "用户", "bob@example.com", "拒绝登录", true); err == nil {
 		t.Fatal("expected duplicate rule name on update to be rejected")
 	}
 }
 
 func TestBuildDirectoryTreeBuildsOUHierarchy(t *testing.T) {
-	tree := buildDirectoryTree("OU=Employees,DC=company,DC=com", []string{
-		"OU=Employees,DC=company,DC=com",
-		"OU=IT,OU=Employees,DC=company,DC=com",
-		"OU=HR,OU=Employees,DC=company,DC=com",
-		"OU=Backend,OU=IT,OU=Employees,DC=company,DC=com",
+	tree := buildDirectoryTree("OU=Employees,DC=example,DC=com", []string{
+		"OU=Employees,DC=example,DC=com",
+		"OU=IT,OU=Employees,DC=example,DC=com",
+		"OU=HR,OU=Employees,DC=example,DC=com",
+		"OU=Backend,OU=IT,OU=Employees,DC=example,DC=com",
 	})
 
 	if len(tree) != 4 {
 		t.Fatalf("expected 4 tree nodes, got %d: %+v", len(tree), tree)
 	}
-	if tree[0].DN != "OU=Employees,DC=company,DC=com" || tree[0].Depth != 0 {
+	if tree[0].DN != "OU=Employees,DC=example,DC=com" || tree[0].Depth != 0 {
 		t.Fatalf("unexpected root node: %+v", tree[0])
 	}
-	if tree[1].DN != "OU=HR,OU=Employees,DC=company,DC=com" || tree[1].Depth != 1 {
+	if tree[1].DN != "OU=HR,OU=Employees,DC=example,DC=com" || tree[1].Depth != 1 {
 		t.Fatalf("unexpected hr node: %+v", tree[1])
 	}
-	if tree[2].DN != "OU=IT,OU=Employees,DC=company,DC=com" || tree[2].Depth != 1 {
+	if tree[2].DN != "OU=IT,OU=Employees,DC=example,DC=com" || tree[2].Depth != 1 {
 		t.Fatalf("unexpected it node: %+v", tree[2])
 	}
-	if tree[3].DN != "OU=Backend,OU=IT,OU=Employees,DC=company,DC=com" || tree[3].Depth != 2 {
+	if tree[3].DN != "OU=Backend,OU=IT,OU=Employees,DC=example,DC=com" || tree[3].Depth != 2 {
 		t.Fatalf("unexpected it node: %+v", tree[3])
 	}
 }

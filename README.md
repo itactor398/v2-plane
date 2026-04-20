@@ -233,3 +233,8 @@ go run ./cmd/nodeagent --once
 | `V2_PLAN_REALITY_PRIVATE_KEY` | Reality 本地私钥 | 无 |
 | `V2_PLAN_REALITY_DEST` | Reality 本地 `dest` | 无 |
 | `V2_PLAN_REALITY_SERVER_NAMES` | Reality 服务名列表，逗号分隔 | 无 |
+
+## 仓库说明
+
+- 贡献指南见 `./CONTRIBUTING.md`
+- 安全披露说明见 `./SECURITY.md`

@@ -343,7 +343,7 @@
               <div class="inline-actions">
                 <button type="button" class="fill-clash-example">填充 Clash 示例模板</button>
               </div>
-              <textarea name="proxy_groups_raw" placeholder="支持直接粘贴 proxy-groups 片段；可用占位符：{{`{{ALL_NODES}}`}}、{{`{{GROUP:核心}}`}}、{{`{{REGION:香港}}`}}、{{`{{TAG:试用}}`}}"></textarea>
+              <textarea name="proxy_groups_raw" placeholder="支持直接粘贴 proxy-groups 片段；可用占位符：{{`{{ALL_NODES}}`}}、{{`{{GROUP:Core}}`}}、{{`{{REGION:Tokyo}}`}}、{{`{{TAG:demo}}`}}"></textarea>
             </div>
             <div class="field" style="grid-column:1 / -1;">
               <label>Rules（Clash）</label>
@@ -517,7 +517,7 @@
               <div class="inline-actions">
                 <button type="button" class="fill-clash-example">填充 Clash 示例模板</button>
               </div>
-              <textarea name="proxy_groups_raw" placeholder="支持直接粘贴 proxy-groups 片段；可用占位符：{{`{{ALL_NODES}}`}}、{{`{{GROUP:核心}}`}}、{{`{{REGION:香港}}`}}、{{`{{TAG:试用}}`}}"></textarea>
+              <textarea name="proxy_groups_raw" placeholder="支持直接粘贴 proxy-groups 片段；可用占位符：{{`{{ALL_NODES}}`}}、{{`{{GROUP:Core}}`}}、{{`{{REGION:Tokyo}}`}}、{{`{{TAG:demo}}`}}"></textarea>
             </div>
             <div class="field" style="grid-column:1 / -1;">
               <label>Rules（Clash）</label>
@@ -681,7 +681,7 @@
       const groupsField = scope.querySelector('textarea[name="proxy_groups_raw"]');
       const rulesField = scope.querySelector('textarea[name="rules_raw"]');
       if (rulesTagField) {
-        rulesTagField.value = '默认规则 / 企业内网直连 / AI 分流 / 媒体分流';
+        rulesTagField.value = '默认规则 / 示例私有域名直连 / AI 分流 / 媒体分流';
       }
       if (groupsField) {
         groupsField.value = `- name: 👉节点选择

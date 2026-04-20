@@ -436,15 +436,15 @@
             </div>
             <div class="field">
               <label>LDAP 地址</label>
-              <input type="text" name="ldap_host" value="{{ .LDAPHost }}" placeholder="ad.company.com:636">
+              <input type="text" name="ldap_host" value="{{ .LDAPHost }}" placeholder="ad.example.com:636">
             </div>
             <div class="field">
               <label>Base DN</label>
-              <input type="text" name="ldap_base_dn" value="{{ .LDAPBaseDN }}" placeholder="OU=Employees,DC=company,DC=com">
+              <input type="text" name="ldap_base_dn" value="{{ .LDAPBaseDN }}" placeholder="OU=Employees,DC=example,DC=com">
             </div>
             <div class="field">
               <label>Bind DN</label>
-              <input type="text" name="ldap_bind_dn" value="{{ .LDAPBindDN }}" placeholder="CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com">
+              <input type="text" name="ldap_bind_dn" value="{{ .LDAPBindDN }}" placeholder="CN=svc_v2_plane,OU=Service Accounts,DC=example,DC=com">
             </div>
             <div class="field">
               <label>Bind Password</label>
@@ -510,7 +510,7 @@
             </div>
             <div class="field">
               <label>OIDC Issuer</label>
-              <input type="text" name="oidc_issuer" value="{{ .OIDCIssuer }}" placeholder="https://sso.company.com">
+              <input type="text" name="oidc_issuer" value="{{ .OIDCIssuer }}" placeholder="https://sso.example.com">
             </div>
             <div class="field">
               <label>Client ID</label>
@@ -522,7 +522,7 @@
             </div>
             <div class="field">
               <label>Redirect URI</label>
-              <input type="text" name="oidc_redirect_uri" value="{{ .OIDCRedirect }}" placeholder="https://panel.company.com/_auth/callback/enterprise">
+              <input type="text" name="oidc_redirect_uri" value="{{ .OIDCRedirect }}" placeholder="https://panel.example.com/_auth/callback/enterprise">
             </div>
             <div class="field">
               <label>Email Claim</label>

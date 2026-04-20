@@ -71,16 +71,16 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 		t.Fatalf("expected sso page 200, got %d", ssoPage.Code)
 	}
 	ssoStateCookie := cookieByName(t, ssoPage, "ecp_oidc_state")
-	ssoLogin := performRequest(t, handler, http.MethodGet, "/callback/enterprise?email=alice@company.com&state="+url.QueryEscape(ssoStateCookie.Value), "", []*http.Cookie{ssoStateCookie})
+	ssoLogin := performRequest(t, handler, http.MethodGet, "/callback/enterprise?email=alice@example.com&state="+url.QueryEscape(ssoStateCookie.Value), "", []*http.Cookie{ssoStateCookie})
 	assertRedirect(t, ssoLogin, "/user")
 
 	createRule := performRequest(t, handler, http.MethodPost, "/admin/permissions/create", url.Values{
 		"name":        {"Smoke Deny Alice"},
 		"match_type":  {"用户"},
-		"match_value": {"alice@company.com"},
+		"match_value": {"alice@example.com"},
 		"policy":      {"拒绝登录"},
 		"enabled":     {"true"},
-		"selected_dn": {"OU=IT,OU=Employees,DC=company,DC=com"},
+		"selected_dn": {"OU=IT,OU=Employees,DC=example,DC=com"},
 	}.Encode(), []*http.Cookie{adminCookie})
 	assertRedirectPrefix(t, createRule, "/admin/permissions")
 
@@ -97,7 +97,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 
 	deleteRule := performRequest(t, handler, http.MethodPost, "/admin/permissions/delete", url.Values{
 		"rule_id":     {"6"},
-		"selected_dn": {"OU=IT,OU=Employees,DC=company,DC=com"},
+		"selected_dn": {"OU=IT,OU=Employees,DC=example,DC=com"},
 	}.Encode(), []*http.Cookie{adminCookie})
 	assertRedirectPrefix(t, deleteRule, "/admin/permissions")
 
@@ -138,7 +138,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	createNode := performRequest(t, handler, http.MethodPost, "/admin/nodes/create", url.Values{
 		"name":            {"Smoke HK Edge"},
 		"group":           {"核心"},
-		"region":          {"香港"},
+		"region":          {"Frankfurt"},
 		"protocol":        {"vmess"},
 		"class_label":     {"Lv.1"},
 		"traffic_rate":    {"1.0"},
@@ -146,7 +146,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 		"port":            {"443"},
 		"security":        {"reality"},
 		"transport":       {"tcp"},
-		"sni":             {"gateway.example.com"},
+		"sni":             {"ingress.example.com"},
 		"path":            {""},
 		"host_header":     {""},
 		"public_key":      {"pubkey-demo"},
@@ -156,7 +156,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 		"cipher":          {""},
 		"allow_insecure":  {"false"},
 		"bandwidth_limit": {"8 TB"},
-		"tags":            {"IEPL,IPv4"},
+		"tags":            {"demo,ipv4"},
 		"description":     {"smoke node"},
 		"enabled":         {"true"},
 	}.Encode(), []*http.Cookie{adminCookie})
@@ -177,7 +177,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 		"name":             {"Smoke Clash Profile"},
 		"client_type":      {"clash"},
 		"description":      {"smoke test profile"},
-		"rules":            {"默认规则\n企业内网直连"},
+		"rules":            {"默认规则\n示例私有域名直连"},
 		"proxy_groups_raw": {"- name: 👉节点选择\n  type: select\n  proxies:\n    - '{{ALL_NODES}}'\n    - DIRECT"},
 		"rules_raw":        {"- MATCH,👉节点选择"},
 	}.Encode(), []*http.Cookie{adminCookie})
@@ -195,7 +195,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	if searchUsersPage.Code != http.StatusOK {
 		t.Fatalf("expected audit user search 200, got %d", searchUsersPage.Code)
 	}
-	assertBodyContains(t, searchUsersPage, "alice@company.com")
+	assertBodyContains(t, searchUsersPage, "alice@example.com")
 
 	nodeToken := env.nodeService.ByID(1).AgentToken
 
@@ -213,7 +213,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	if nodeConfigRec.Code != http.StatusOK {
 		t.Fatalf("expected node config 200, got %d", nodeConfigRec.Code)
 	}
-	assertBodyContains(t, nodeConfigRec, "sh-01.edge.company.com")
+	assertBodyContains(t, nodeConfigRec, "tokyo-01.edge.example.com")
 	assertBodyContains(t, nodeConfigRec, "\"traffic_audit_enabled\":true")
 	assertBodyContains(t, nodeConfigRec, "\"access_audit_enabled\":true")
 
@@ -224,7 +224,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	if nodeUsersRec.Code != http.StatusOK {
 		t.Fatalf("expected node users 200, got %d", nodeUsersRec.Code)
 	}
-	assertBodyContains(t, nodeUsersRec, "alice@company.com")
+	assertBodyContains(t, nodeUsersRec, "alice@example.com")
 
 	heartbeatReq := httptest.NewRequest(http.MethodPost, "/api/node/heartbeat", nil)
 	heartbeatReq.Header.Set("Authorization", "Bearer "+nodeToken)
@@ -243,7 +243,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 		t.Fatalf("expected online report 200, got %d", onlineRec.Code)
 	}
 
-	trafficReq := httptest.NewRequest(http.MethodPost, "/api/node/traffic", strings.NewReader(`{"records":[{"user_email":"alice@company.com","upload_mb":12,"download_mb":34,"source_ip":"1.1.1.1","location":"Tokyo"}]}`))
+	trafficReq := httptest.NewRequest(http.MethodPost, "/api/node/traffic", strings.NewReader(`{"records":[{"user_email":"alice@example.com","upload_mb":12,"download_mb":34,"source_ip":"1.1.1.1","location":"Tokyo"}]}`))
 	trafficReq.Header.Set("Authorization", "Bearer "+nodeToken)
 	trafficReq.Header.Set("Content-Type", "application/json")
 	trafficRec := httptest.NewRecorder()
@@ -262,7 +262,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	}.Encode(), []*http.Cookie{adminCookie})
 	assertRedirectPrefix(t, disableTrafficAudit, "/admin/settings")
 
-	trafficReq = httptest.NewRequest(http.MethodPost, "/api/node/traffic", strings.NewReader(`{"records":[{"user_email":"alice@company.com","upload_mb":20,"download_mb":40,"source_ip":"1.1.1.1","location":"Tokyo"}]}`))
+	trafficReq = httptest.NewRequest(http.MethodPost, "/api/node/traffic", strings.NewReader(`{"records":[{"user_email":"alice@example.com","upload_mb":20,"download_mb":40,"source_ip":"1.1.1.1","location":"Tokyo"}]}`))
 	trafficReq.Header.Set("Authorization", "Bearer "+nodeToken)
 	trafficReq.Header.Set("Content-Type", "application/json")
 	trafficRec = httptest.NewRecorder()
@@ -294,7 +294,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	assertBodyContains(t, nodeConfigRec, "\"traffic_audit_enabled\":true")
 	assertBodyContains(t, nodeConfigRec, "\"access_audit_enabled\":false")
 
-	onlineIPsReq := httptest.NewRequest(http.MethodPost, "/api/node/online-ips", strings.NewReader(`{"sessions":[{"user_email":"alice@company.com","source_ip":"1.1.1.1","last_seen_at":"2026-04-17 20:00:00","location":"Tokyo"}]}`))
+	onlineIPsReq := httptest.NewRequest(http.MethodPost, "/api/node/online-ips", strings.NewReader(`{"sessions":[{"user_email":"alice@example.com","source_ip":"1.1.1.1","last_seen_at":"2026-04-17 20:00:00","location":"Tokyo"}]}`))
 	onlineIPsReq.Header.Set("Authorization", "Bearer "+nodeToken)
 	onlineIPsReq.Header.Set("Content-Type", "application/json")
 	onlineIPsRec := httptest.NewRecorder()
@@ -312,7 +312,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 		t.Fatalf("expected node audit report 200, got %d", nodeAuditRec.Code)
 	}
 
-	accessReq := httptest.NewRequest(http.MethodPost, "/api/node/access", strings.NewReader(`{"records":[{"user_email":"alice@company.com","source_ip":"1.1.1.1","target":"tcp:chat.openai.com:443","target_host":"chat.openai.com","target_port":"443","network":"tcp","status":"accepted","detour":"inbound-main >> direct","occurred_at":"2026-04-17 20:01:02"},{"user_email":"alice@company.com","source_ip":"1.1.1.1","target":"udp:8.8.8.8:53","target_ip":"8.8.8.8","target_port":"53","network":"udp","status":"accepted","detour":"inbound-main >> direct","occurred_at":"2026-04-17 20:01:03"}]}`))
+	accessReq := httptest.NewRequest(http.MethodPost, "/api/node/access", strings.NewReader(`{"records":[{"user_email":"alice@example.com","source_ip":"1.1.1.1","target":"tcp:chat.openai.com:443","target_host":"chat.openai.com","target_port":"443","network":"tcp","status":"accepted","detour":"inbound-main >> direct","occurred_at":"2026-04-17 20:01:02"},{"user_email":"alice@example.com","source_ip":"1.1.1.1","target":"udp:8.8.8.8:53","target_ip":"8.8.8.8","target_port":"53","network":"udp","status":"accepted","detour":"inbound-main >> direct","occurred_at":"2026-04-17 20:01:03"}]}`))
 	accessReq.Header.Set("Authorization", "Bearer "+nodeToken)
 	accessReq.Header.Set("Content-Type", "application/json")
 	accessRec := httptest.NewRecorder()
@@ -407,9 +407,9 @@ func TestAuthSettingsDriveLoginAvailabilityImmediately(t *testing.T) {
 	enableLDAP := performRequest(t, env.handler, http.MethodPost, "/admin/settings/save", url.Values{
 		"section":            {"ldap"},
 		"enabled":            {"true"},
-		"ldap_host":          {"ad.company.com:636"},
-		"ldap_base_dn":       {"OU=Employees,DC=company,DC=com"},
-		"ldap_bind_dn":       {"CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com"},
+		"ldap_host":          {"ad.example.com:636"},
+		"ldap_base_dn":       {"OU=Employees,DC=example,DC=com"},
+		"ldap_bind_dn":       {"CN=svc_v2_plane,OU=Service Accounts,DC=example,DC=com"},
 		"ldap_bind_password": {"demo-bind-password"},
 		"ldap_login_field":   {"sAMAccountName"},
 	}.Encode(), []*http.Cookie{adminCookie})
@@ -427,10 +427,10 @@ func TestAuthSettingsDriveLoginAvailabilityImmediately(t *testing.T) {
 	enableOIDC := performRequest(t, env.handler, http.MethodPost, "/admin/settings/save", url.Values{
 		"section":            {"oidc"},
 		"enabled":            {"true"},
-		"oidc_issuer":        {"https://sso.company.com"},
+		"oidc_issuer":        {"https://sso.example.com"},
 		"oidc_client_id":     {"v2-plane"},
 		"oidc_client_secret": {"demo-oidc-secret"},
-		"oidc_redirect_uri":  {"https://panel.company.com/_auth/callback/enterprise"},
+		"oidc_redirect_uri":  {"https://panel.example.com/_auth/callback/enterprise"},
 		"oidc_email_claim":   {"email"},
 	}.Encode(), []*http.Cookie{adminCookie})
 	assertRedirectPrefix(t, enableOIDC, "/admin/settings?")
@@ -457,8 +457,8 @@ func TestAuthSettingsRejectIncompleteEnable(t *testing.T) {
 		"section":            {"ldap"},
 		"enabled":            {"true"},
 		"ldap_host":          {""},
-		"ldap_base_dn":       {"OU=Employees,DC=company,DC=com"},
-		"ldap_bind_dn":       {"CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com"},
+		"ldap_base_dn":       {"OU=Employees,DC=example,DC=com"},
+		"ldap_bind_dn":       {"CN=svc_v2_plane,OU=Service Accounts,DC=example,DC=com"},
 		"ldap_bind_password": {"demo-bind-password"},
 		"ldap_login_field":   {"sAMAccountName"},
 	}.Encode(), []*http.Cookie{adminCookie})
@@ -476,7 +476,7 @@ func TestAuthSettingsRejectIncompleteEnable(t *testing.T) {
 		"oidc_issuer":        {""},
 		"oidc_client_id":     {"v2-plane"},
 		"oidc_client_secret": {"demo-oidc-secret"},
-		"oidc_redirect_uri":  {"https://panel.company.com/_auth/callback/enterprise"},
+		"oidc_redirect_uri":  {"https://panel.example.com/_auth/callback/enterprise"},
 		"oidc_email_claim":   {"email"},
 	}.Encode(), []*http.Cookie{adminCookie})
 	assertRedirectPrefix(t, enableOIDC, "/admin/settings?error=")
@@ -507,9 +507,9 @@ func TestLDAPConnectivityTestFromSettings(t *testing.T) {
 
 	testConn := performRequest(t, env.handler, http.MethodPost, "/admin/settings/test-ldap", url.Values{
 		"section":            {"ldap"},
-		"ldap_host":          {"ad.company.com:636"},
-		"ldap_base_dn":       {"OU=Employees,DC=company,DC=com"},
-		"ldap_bind_dn":       {"CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com"},
+		"ldap_host":          {"ad.example.com:636"},
+		"ldap_base_dn":       {"OU=Employees,DC=example,DC=com"},
+		"ldap_bind_dn":       {"CN=svc_v2_plane,OU=Service Accounts,DC=example,DC=com"},
 		"ldap_bind_password": {"demo-bind-password"},
 		"ldap_login_field":   {"sAMAccountName"},
 	}.Encode(), []*http.Cookie{adminCookie})
@@ -555,9 +555,9 @@ func TestSettingsSaveKeepsExistingSecretsWhenSubmittedBlank(t *testing.T) {
 	saveLDAP := performRequest(t, env.handler, http.MethodPost, "/admin/settings/save", url.Values{
 		"section":                   {"ldap"},
 		"enabled":                   {"true"},
-		"ldap_host":                 {"ad.company.com:636"},
-		"ldap_base_dn":              {"OU=Employees,DC=company,DC=com"},
-		"ldap_bind_dn":              {"CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com"},
+		"ldap_host":                 {"ad.example.com:636"},
+		"ldap_base_dn":              {"OU=Employees,DC=example,DC=com"},
+		"ldap_bind_dn":              {"CN=svc_v2_plane,OU=Service Accounts,DC=example,DC=com"},
 		"ldap_bind_password":        {""},
 		"ldap_login_field":          {"sAMAccountName"},
 		"ldap_user_name_field":      {"displayName"},
@@ -572,10 +572,10 @@ func TestSettingsSaveKeepsExistingSecretsWhenSubmittedBlank(t *testing.T) {
 	saveOIDC := performRequest(t, env.handler, http.MethodPost, "/admin/settings/save", url.Values{
 		"section":                   {"oidc"},
 		"enabled":                   {"true"},
-		"oidc_issuer":               {"https://sso.company.com"},
+		"oidc_issuer":               {"https://sso.example.com"},
 		"oidc_client_id":            {"v2-plane"},
 		"oidc_client_secret":        {""},
-		"oidc_redirect_uri":         {"https://panel.company.com/_auth/callback/enterprise"},
+		"oidc_redirect_uri":         {"https://panel.example.com/_auth/callback/enterprise"},
 		"oidc_email_claim":          {"email"},
 		"oidc_user_name_claim":      {"preferred_username"},
 		"oidc_groups_claim":         {"groups"},
@@ -686,10 +686,10 @@ func TestLocalAdminPasswordChangeRequiresCorrectOldPassword(t *testing.T) {
 func TestDisablingLocalAdminFallsBackToSSOOnlyLogin(t *testing.T) {
 	cfg := config.Default()
 	cfg.Auth.OIDCEnabled = true
-	cfg.Auth.OIDC.Issuer = "https://sso.company.com"
+	cfg.Auth.OIDC.Issuer = "https://sso.example.com"
 	cfg.Auth.OIDC.ClientID = "v2-plane"
 	cfg.Auth.OIDC.ClientSecret = "demo-oidc-secret"
-	cfg.Auth.OIDC.RedirectURI = "https://panel.company.com/_auth/callback/enterprise"
+	cfg.Auth.OIDC.RedirectURI = "https://panel.example.com/_auth/callback/enterprise"
 	cfg.Auth.OIDC.EmailClaim = "email"
 	env := newSQLiteBackedEnvWithConfig(t, cfg)
 
@@ -944,7 +944,7 @@ func TestLoginRateLimiterBlocksRepeatedFailures(t *testing.T) {
 func TestOIDCCallbackRequiresState(t *testing.T) {
 	env := newSQLiteBackedEnv(t)
 
-	callback := performRequest(t, env.handler, http.MethodGet, "/callback/enterprise?email=alice@company.com", "", nil)
+	callback := performRequest(t, env.handler, http.MethodGet, "/callback/enterprise?email=alice@example.com", "", nil)
 	assertRedirectPrefix(t, callback, "/login?")
 	if location := callback.Header().Get("Location"); !strings.Contains(location, "tab=sso") {
 		t.Fatalf("expected sso redirect, got %s", location)
@@ -993,18 +993,18 @@ func newSQLiteBackedEnv(t *testing.T) testEnv {
 	cfg.Auth.LDAPEnabled = true
 	cfg.Auth.OIDCEnabled = true
 	cfg.Auth.DemoDirectoryEnabled = true
-	cfg.Auth.LDAP.Host = "ad.company.com:636"
-	cfg.Auth.LDAP.BaseDN = "OU=Employees,DC=company,DC=com"
-	cfg.Auth.LDAP.BindDN = "CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com"
+	cfg.Auth.LDAP.Host = "ad.example.com:636"
+	cfg.Auth.LDAP.BaseDN = "OU=Employees,DC=example,DC=com"
+	cfg.Auth.LDAP.BindDN = "CN=svc_v2_plane,OU=Service Accounts,DC=example,DC=com"
 	cfg.Auth.LDAP.BindPassword = "demo-bind-password"
 	cfg.Auth.LDAP.LoginField = "sAMAccountName"
 	cfg.Auth.LDAP.UserNameField = "displayName"
 	cfg.Auth.LDAP.EmailField = "mail"
 	cfg.Auth.LDAP.GroupField = "memberOf"
-	cfg.Auth.OIDC.Issuer = "https://sso.company.com"
+	cfg.Auth.OIDC.Issuer = "https://sso.example.com"
 	cfg.Auth.OIDC.ClientID = "v2-plane"
 	cfg.Auth.OIDC.ClientSecret = "demo-oidc-secret"
-	cfg.Auth.OIDC.RedirectURI = "https://panel.company.com/_auth/callback/enterprise"
+	cfg.Auth.OIDC.RedirectURI = "https://panel.example.com/_auth/callback/enterprise"
 	cfg.Auth.OIDC.EmailClaim = "email"
 	cfg.Auth.OIDC.UserNameClaim = "preferred_username"
 	cfg.Auth.OIDC.GroupsClaim = "groups"

@@ -15,11 +15,11 @@ func TestRenderProfileUsesDirectNodeCredentials(t *testing.T) {
 	nodeService := nodes.NewService(store)
 	service := NewService(store, userService, nodeService)
 
-	user := userService.SyncIdentity("alice@company.com", "Alice", "ldap", false)
+	user := userService.SyncIdentity("alice@example.com", "Alice", "ldap", false)
 	sub := service.EnsureUser(user.Email, "https://panel.example.com")
 
 	clash := service.RenderProfile(sub.Token, "clash")
-	if !strings.Contains(clash, "sh-01.edge.company.com") {
+	if !strings.Contains(clash, "tokyo-01.edge.example.com") {
 		t.Fatalf("expected clash config to include node host, got %s", clash)
 	}
 	if !strings.Contains(clash, user.ProxyUUID) && !strings.Contains(clash, user.ProxyPassword) {
@@ -27,7 +27,7 @@ func TestRenderProfileUsesDirectNodeCredentials(t *testing.T) {
 	}
 
 	singbox := service.RenderProfile(sub.Token, "singbox")
-	if !strings.Contains(singbox, "\"server\": \"sh-01.edge.company.com\"") {
+	if !strings.Contains(singbox, "\"server\": \"tokyo-01.edge.example.com\"") {
 		t.Fatalf("expected sing-box config to include node host, got %s", singbox)
 	}
 
@@ -57,13 +57,13 @@ func TestCreateProfileSupportsCustomClashRules(t *testing.T) {
 		t.Fatalf("expected create profile to succeed, got %v", err)
 	}
 
-	user := userService.SyncIdentity("bob@company.com", "Bob", "ldap", false)
+	user := userService.SyncIdentity("bob@example.com", "Bob", "ldap", false)
 	sub := service.EnsureUser(user.Email, "https://panel.example.com")
 	clash := service.RenderProfile(sub.Token, "clash")
 	if !strings.Contains(clash, "节点选择") {
 		t.Fatalf("expected clash config to include custom group name, got %s", clash)
 	}
-	if !strings.Contains(clash, "上海 IEPL 01") {
+	if !strings.Contains(clash, "Tokyo Edge 01") {
 		t.Fatalf("expected clash config to expand node placeholder, got %s", clash)
 	}
 }
@@ -150,7 +150,7 @@ func TestRenderClashVMessRealityIncludesRealityOpts(t *testing.T) {
 		SendIP:         node.SendIP,
 		Security:       "reality",
 		Transport:      "tcp",
-		SNI:            "gateway.company.com",
+		SNI:            "ingress.example.com",
 		Path:           node.Path,
 		HostHeader:     node.HostHeader,
 		PublicKey:      "demo-public-key",
@@ -169,7 +169,7 @@ func TestRenderClashVMessRealityIncludesRealityOpts(t *testing.T) {
 		t.Fatalf("update node: %v", err)
 	}
 
-	user := userService.SyncIdentity("alice@company.com", "Alice", "ldap", false)
+	user := userService.SyncIdentity("alice@example.com", "Alice", "ldap", false)
 	sub := service.EnsureUser(user.Email, "https://panel.example.com")
 
 	clash := service.RenderProfile(sub.Token, "clash")
@@ -190,18 +190,18 @@ func TestRenderProfileUsesAssignedNodesWhenConfigured(t *testing.T) {
 	nodeService := nodes.NewService(store)
 	service := NewService(store, userService, nodeService)
 
-	if err := service.UpdateProfile(1, "Clash Meta 标准", "clash", "只分配香港节点", []string{"默认规则"}, "", "", []int64{2}, true); err != nil {
+	if err := service.UpdateProfile(1, "Clash Meta 标准", "clash", "只分配单个节点", []string{"默认规则"}, "", "", []int64{2}, true); err != nil {
 		t.Fatalf("update profile: %v", err)
 	}
 
-	user := userService.SyncIdentity("alice@company.com", "Alice", "ldap", false)
+	user := userService.SyncIdentity("alice@example.com", "Alice", "ldap", false)
 	sub := service.EnsureUser(user.Email, "https://panel.example.com")
 
 	clash := service.RenderProfile(sub.Token, "clash")
-	if !strings.Contains(clash, "hk-02.edge.company.com") {
+	if !strings.Contains(clash, "frankfurt-02.edge.example.com") {
 		t.Fatalf("expected assigned hk node to be present, got %s", clash)
 	}
-	if strings.Contains(clash, "sh-01.edge.company.com") {
+	if strings.Contains(clash, "tokyo-01.edge.example.com") {
 		t.Fatalf("expected unassigned sh node to be excluded, got %s", clash)
 	}
 }
@@ -216,11 +216,11 @@ func TestRenderProfileFallsBackToAllEnabledNodesWhenAssignmentEmpty(t *testing.T
 		t.Fatalf("update profile: %v", err)
 	}
 
-	user := userService.SyncIdentity("alice@company.com", "Alice", "ldap", false)
+	user := userService.SyncIdentity("alice@example.com", "Alice", "ldap", false)
 	sub := service.EnsureUser(user.Email, "https://panel.example.com")
 
 	clash := service.RenderProfile(sub.Token, "clash")
-	if !strings.Contains(clash, "sh-01.edge.company.com") || !strings.Contains(clash, "hk-02.edge.company.com") {
+	if !strings.Contains(clash, "tokyo-01.edge.example.com") || !strings.Contains(clash, "frankfurt-02.edge.example.com") {
 		t.Fatalf("expected empty assignment to keep all enabled nodes, got %s", clash)
 	}
 }
@@ -235,9 +235,9 @@ func TestRenderSingBoxIgnoresLegacyRuleFields(t *testing.T) {
 				"name":             "sing-box 标准",
 				"client_type":      "singbox",
 				"enabled":          true,
-				"rules":            []string{"企业内网直连"},
+				"rules":            []string{"示例私有域名直连"},
 				"proxy_groups_raw": "- name: should-be-ignored",
-				"rules_raw":        "- DOMAIN-SUFFIX,company.com,DIRECT",
+				"rules_raw":        "- DOMAIN-SUFFIX,internal.example.com,DIRECT",
 				"description":      "legacy non-clash profile",
 			},
 		},
@@ -247,11 +247,11 @@ func TestRenderSingBoxIgnoresLegacyRuleFields(t *testing.T) {
 	nodeService := nodes.NewService(store)
 	service := NewService(store, userService, nodeService)
 
-	user := userService.SyncIdentity("alice@company.com", "Alice", "ldap", false)
+	user := userService.SyncIdentity("alice@example.com", "Alice", "ldap", false)
 	sub := service.EnsureUser(user.Email, "https://panel.example.com")
 
 	singbox := service.RenderProfile(sub.Token, "singbox")
-	if strings.Contains(singbox, "\"domain_suffix\"") || strings.Contains(singbox, "corp.local") {
+	if strings.Contains(singbox, "\"domain_suffix\"") || strings.Contains(singbox, "internal.example.com") {
 		t.Fatalf("expected sing-box render to ignore legacy rule fields, got %s", singbox)
 	}
 

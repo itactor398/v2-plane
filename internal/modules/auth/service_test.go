@@ -21,7 +21,7 @@ func TestIssueSessionUsesServerSideTokenForLocalAdmin(t *testing.T) {
 	}
 
 	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest("GET", "https://control.company.com/user", nil)
+	request := httptest.NewRequest("GET", "https://control.example.com/user", nil)
 	service.IssueSession(recorder, request, result.Session)
 	response := recorder.Result()
 	cookies := response.Cookies()
@@ -132,7 +132,7 @@ func TestLoginOIDCStillWorks(t *testing.T) {
 		cfg.DemoDirectoryEnabled = true
 	})
 
-	result, err := service.LoginOIDC("alice@company.com")
+	result, err := service.LoginOIDC("alice@example.com")
 	if err != nil {
 		t.Fatalf("expected OIDC login to work, got %v", err)
 	}
@@ -157,7 +157,7 @@ func TestCurrentReevaluatesPermissionRulesForLDAP(t *testing.T) {
 	service.IssueSession(recorder, request, result.Session)
 	cookie := recorder.Result().Cookies()[0]
 
-	if err := service.permissions.Create("阻止管理员", "用户", "admin@company.com", "拒绝登录", true); err != nil {
+	if err := service.permissions.Create("阻止管理员", "用户", "admin@example.com", "拒绝登录", true); err != nil {
 		t.Fatalf("failed to create deny rule: %v", err)
 	}
 	rules := service.permissions.Rules()
@@ -205,7 +205,7 @@ func TestSessionPersistsAcrossServiceRestart(t *testing.T) {
 	if !ok {
 		t.Fatal("expected session to survive service restart")
 	}
-	if session.Email != "admin@company.com" || session.Provider != "ldap" || !session.IsAdmin {
+	if session.Email != "admin@example.com" || session.Provider != "ldap" || !session.IsAdmin {
 		t.Fatalf("unexpected restarted session %+v", session)
 	}
 }

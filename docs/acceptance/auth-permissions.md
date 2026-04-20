@@ -73,7 +73,7 @@ make demo
    路径：
    - 使用 `admin` 登录
    - 打开 `/admin/permissions`
-   - 为 `alice@company.com` 新增一条拒绝登录规则
+   - 为 `alice@example.com` 新增一条拒绝登录规则
    - 将该规则拖到最上方并保存顺序
    - 退出后重新尝试 `alice`
    预期：

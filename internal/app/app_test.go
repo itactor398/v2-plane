@@ -21,7 +21,7 @@ func TestBootstrapStateStoreCopiesAllPersistedKeysToSQLite(t *testing.T) {
 		"users": rawJSON(t, []map[string]any{
 			{
 				"ID":            float64(1001),
-				"Email":         "alice@company.com",
+				"Email":         "alice@example.com",
 				"UserName":      "",
 				"Status":        "",
 				"Providers":     []any{},
@@ -83,8 +83,8 @@ func TestBootstrapStateStoreCopiesAllPersistedKeysToSQLite(t *testing.T) {
 		}),
 		"subscriptions": rawJSON(t, map[string]any{
 			"users": map[string]any{
-				"alice@company.com": map[string]any{
-					"email": "alice@company.com",
+				"alice@example.com": map[string]any{
+					"email": "alice@example.com",
 					"token": "token-1",
 					"urls":  map[string]any{},
 				},
@@ -118,8 +118,8 @@ func TestBootstrapStateStoreDoesNotOverwriteExistingDestinationData(t *testing.T
 
 	sourcePayload := rawJSON(t, map[string]any{
 		"users": map[string]any{
-			"alice@company.com": map[string]any{
-				"email": "alice@company.com",
+			"alice@example.com": map[string]any{
+				"email": "alice@example.com",
 				"token": "token-source",
 				"urls":  map[string]any{},
 			},
@@ -128,8 +128,8 @@ func TestBootstrapStateStoreDoesNotOverwriteExistingDestinationData(t *testing.T
 	})
 	existingPayload := rawJSON(t, map[string]any{
 		"users": map[string]any{
-			"bob@company.com": map[string]any{
-				"email": "bob@company.com",
+			"bob@example.com": map[string]any{
+				"email": "bob@example.com",
 				"token": "token-existing",
 				"urls":  map[string]any{},
 			},
@@ -157,7 +157,7 @@ func TestBootstrapStateStoreDoesNotOverwriteExistingDestinationData(t *testing.T
 
 func TestValidateStartupConfigRejectsExternalDefaultAdminPassword(t *testing.T) {
 	cfg := config.Default()
-	cfg.Server.PublicBaseURL = "https://control.company.com"
+	cfg.Server.PublicBaseURL = "https://control.example.com"
 
 	err := validateStartupConfig(cfg)
 	if err == nil {
@@ -167,7 +167,7 @@ func TestValidateStartupConfigRejectsExternalDefaultAdminPassword(t *testing.T) 
 
 func TestValidateStartupConfigRejectsExternalDemoDirectory(t *testing.T) {
 	cfg := config.Default()
-	cfg.Server.PublicBaseURL = "https://control.company.com"
+	cfg.Server.PublicBaseURL = "https://control.example.com"
 	cfg.Auth.LocalAdmin.Password = "StrongAdminPassword-2026"
 	cfg.Auth.DemoDirectoryEnabled = true
 

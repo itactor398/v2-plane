@@ -22,22 +22,22 @@ func TestBuildXrayConfigForVMessRealityNode(t *testing.T) {
 		TLSKeyFile:          "/etc/ssl/key.pem",
 		RealityPrivateKey:   "private-key-demo",
 		RealityDest:         "www.cloudflare.com:443",
-		RealityServerNames:  []string{"gateway.company.com"},
+		RealityServerNames:  []string{"ingress.example.com"},
 	}
 	node := NodeConfig{
 		Protocol:      "vmess",
-		Server:        "sh-01.edge.company.com",
+		Server:        "tokyo-01.edge.example.com",
 		Port:          443,
 		ListenIP:      "0.0.0.0",
 		Security:      "reality",
 		Transport:     "tcp",
-		SNI:           "gateway.company.com",
+		SNI:           "ingress.example.com",
 		ShortID:       "abcd1234",
 		PublicKey:     "public-key-demo",
 		AllowInsecure: false,
 	}
 	users := []NodeUser{
-		{Email: "alice@company.com", UUID: "uuid-alice"},
+		{Email: "alice@example.com", UUID: "uuid-alice"},
 	}
 
 	raw, err := BuildXrayConfig(cfg, node, users)
@@ -76,12 +76,12 @@ func TestBuildXrayConfigOmitsAccessLogWhenAccessAuditDisabled(t *testing.T) {
 	}
 	node := NodeConfig{
 		Protocol: "shadowsocks",
-		Server:   "sh-01.edge.company.com",
+		Server:   "tokyo-01.edge.example.com",
 		Port:     443,
 		ListenIP: "0.0.0.0",
 	}
 
-	raw, err := BuildXrayConfig(cfg, node, []NodeUser{{Email: "alice@company.com", Password: "secret"}})
+	raw, err := BuildXrayConfig(cfg, node, []NodeUser{{Email: "alice@example.com", Password: "secret"}})
 	if err != nil {
 		t.Fatalf("expected xray config build to succeed, got %v", err)
 	}
@@ -96,12 +96,12 @@ func TestBuildXrayConfigOmitsAccessLogWhenAccessAuditDisabled(t *testing.T) {
 func TestBuildXrayConfigRejectsTLSNodeWithoutLocalCerts(t *testing.T) {
 	_, err := BuildXrayConfig(Config{}, NodeConfig{
 		Protocol:  "trojan",
-		Server:    "hk-02.edge.company.com",
+		Server:    "frankfurt-02.edge.example.com",
 		Port:      443,
 		ListenIP:  "0.0.0.0",
 		Security:  "tls",
 		Transport: "ws",
-	}, []NodeUser{{Email: "alice@company.com", Password: "secret"}})
+	}, []NodeUser{{Email: "alice@example.com", Password: "secret"}})
 	if err == nil {
 		t.Fatal("expected tls node without local certs to fail")
 	}
@@ -159,7 +159,7 @@ func TestWriteOutputCreatesFile(t *testing.T) {
 
 func TestStatsClientCollectFromFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "stats.json")
-	err := os.WriteFile(path, []byte(`{"online_users":12,"records":[{"user_email":"alice@company.com","upload_mb":12,"download_mb":34,"source_ip":"1.1.1.1","location":"Tokyo"}],"online_sessions":[{"user_email":"alice@company.com","source_ip":"1.1.1.1","last_seen_at":"2026-04-17 20:00:00","location":"Tokyo"}]}`), 0o644)
+	err := os.WriteFile(path, []byte(`{"online_users":12,"records":[{"user_email":"alice@example.com","upload_mb":12,"download_mb":34,"source_ip":"1.1.1.1","location":"Tokyo"}],"online_sessions":[{"user_email":"alice@example.com","source_ip":"1.1.1.1","last_seen_at":"2026-04-17 20:00:00","location":"Tokyo"}]}`), 0o644)
 	if err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
@@ -172,7 +172,7 @@ func TestStatsClientCollectFromFile(t *testing.T) {
 	if stats.OnlineUsers != 12 {
 		t.Fatalf("unexpected online users: %d", stats.OnlineUsers)
 	}
-	if len(stats.TrafficRecords) != 1 || stats.TrafficRecords[0].UserEmail != "alice@company.com" {
+	if len(stats.TrafficRecords) != 1 || stats.TrafficRecords[0].UserEmail != "alice@example.com" {
 		t.Fatalf("unexpected records: %+v", stats.TrafficRecords)
 	}
 	if len(stats.OnlineSessions) != 1 || stats.OnlineSessions[0].SourceIP != "1.1.1.1" {
@@ -183,18 +183,18 @@ func TestStatsClientCollectFromFile(t *testing.T) {
 func TestAggregateXrayStats(t *testing.T) {
 	statsResp := &statscmd.QueryStatsResponse{
 		Stat: []*statscmd.Stat{
-			{Name: "user>>>alice@company.com>>>traffic>>>uplink", Value: 1048576},
-			{Name: "user>>>alice@company.com>>>traffic>>>downlink", Value: 2097152},
-			{Name: "user>>>bob@company.com>>>traffic>>>uplink", Value: 524288},
+			{Name: "user>>>alice@example.com>>>traffic>>>uplink", Value: 1048576},
+			{Name: "user>>>alice@example.com>>>traffic>>>downlink", Value: 2097152},
+			{Name: "user>>>bob@example.com>>>traffic>>>uplink", Value: 524288},
 		},
 	}
-	records := aggregateXrayStats(statsResp, []string{"alice@company.com"})
+	records := aggregateXrayStats(statsResp, []string{"alice@example.com"})
 	if len(records) != 2 {
 		t.Fatalf("expected 2 aggregated records, got %+v", records)
 	}
 	var aliceFound bool
 	for _, record := range records {
-		if record.UserEmail == "alice@company.com" {
+		if record.UserEmail == "alice@example.com" {
 			aliceFound = true
 			if record.UploadMB != 1 || record.DownloadMB != 2 {
 				t.Fatalf("unexpected alice record: %+v", record)
@@ -207,8 +207,8 @@ func TestAggregateXrayStats(t *testing.T) {
 }
 
 func TestOnlineStatName(t *testing.T) {
-	name := onlineStatName("alice@company.com")
-	if name != "user>>>alice@company.com>>>online" {
+	name := onlineStatName("alice@example.com")
+	if name != "user>>>alice@example.com>>>online" {
 		t.Fatalf("unexpected online stat name: %s", name)
 	}
 }
@@ -218,9 +218,9 @@ func TestAccessLogCollectorCollect(t *testing.T) {
 	logPath := filepath.Join(dir, "access.log")
 	cursorPath := filepath.Join(dir, "access.cursor")
 	content := "" +
-		"2026/04/17 20:01:02.000001 from 1.1.1.1:52344 accepted tcp:chat.openai.com:443 [inbound-main >> direct] email: alice@company.com\n" +
-		"2026/04/17 20:01:03.000001 from 1.1.1.1:52345 accepted tcp:github.com:443 [inbound-main >> direct] email: alice@company.com\n" +
-		"2026/04/17 20:01:04.000001 from 1.1.1.1:52346 accepted udp:8.8.8.8:53 [inbound-main >> direct] email: alice@company.com\n"
+		"2026/04/17 20:01:02.000001 from 1.1.1.1:52344 accepted tcp:chat.openai.com:443 [inbound-main >> direct] email: alice@example.com\n" +
+		"2026/04/17 20:01:03.000001 from 1.1.1.1:52345 accepted tcp:github.com:443 [inbound-main >> direct] email: alice@example.com\n" +
+		"2026/04/17 20:01:04.000001 from 1.1.1.1:52346 accepted udp:8.8.8.8:53 [inbound-main >> direct] email: alice@example.com\n"
 	if err := os.WriteFile(logPath, []byte(content), 0o644); err != nil {
 		t.Fatalf("write log fixture: %v", err)
 	}

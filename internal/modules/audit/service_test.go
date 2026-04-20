@@ -15,15 +15,15 @@ import (
 func TestTrafficRecordsFilterByUserAndTime(t *testing.T) {
 	svc := &Service{
 		traffic: []TrafficRecord{
-			{Time: "2026-04-17 09:00:00", UserEmail: "alice@company.com", NodeName: "Node-A", UploadMB: 10, DownloadMB: 20, RequestCount: 30},
+			{Time: "2026-04-17 09:00:00", UserEmail: "alice@example.com", NodeName: "Node-A", UploadMB: 10, DownloadMB: 20, RequestCount: 30},
 			{Time: "2026-04-16 12:00:00", UserEmail: "admin@local", NodeName: "Node-B", UploadMB: 5, DownloadMB: 10, RequestCount: 12},
-			{Time: "2026-04-15 08:00:00", UserEmail: "alice@company.com", NodeName: "Node-C", UploadMB: 3, DownloadMB: 7, RequestCount: 9},
+			{Time: "2026-04-15 08:00:00", UserEmail: "alice@example.com", NodeName: "Node-C", UploadMB: 3, DownloadMB: 7, RequestCount: 9},
 		},
 		accessRecords: []AccessRecord{
-			{Time: "2026-04-17 09:05:00", UserEmail: "alice@company.com", TargetHost: "chat.openai.com", NodeName: "Node-A"},
-			{Time: "2026-04-17 09:06:00", UserEmail: "alice@company.com", TargetHost: "docs.example.com", NodeName: "Node-A"},
-			{Time: "2026-04-17 09:07:00", UserEmail: "alice@company.com", TargetHost: "chat.openai.com", NodeName: "Node-A"},
-			{Time: "2026-04-17 09:08:00", UserEmail: "alice@company.com", TargetIP: "8.8.8.8", Target: "udp:8.8.8.8:53", NodeName: "Node-A"},
+			{Time: "2026-04-17 09:05:00", UserEmail: "alice@example.com", TargetHost: "chat.openai.com", NodeName: "Node-A"},
+			{Time: "2026-04-17 09:06:00", UserEmail: "alice@example.com", TargetHost: "docs.example.com", NodeName: "Node-A"},
+			{Time: "2026-04-17 09:07:00", UserEmail: "alice@example.com", TargetHost: "chat.openai.com", NodeName: "Node-A"},
+			{Time: "2026-04-17 09:08:00", UserEmail: "alice@example.com", TargetIP: "8.8.8.8", Target: "udp:8.8.8.8:53", NodeName: "Node-A"},
 			{Time: "2026-04-16 12:05:00", UserEmail: "admin@local", TargetHost: "intra.example.com", NodeName: "Node-B"},
 		},
 	}
@@ -31,7 +31,7 @@ func TestTrafficRecordsFilterByUserAndTime(t *testing.T) {
 	start := time.Date(2026, 4, 16, 0, 0, 0, 0, time.Local)
 	end := time.Date(2026, 4, 18, 0, 0, 0, 0, time.Local)
 
-	traffic := svc.TrafficRecords("alice@company.com", start, end, 0)
+	traffic := svc.TrafficRecords("alice@example.com", start, end, 0)
 	if len(traffic) != 1 {
 		t.Fatalf("expected 1 filtered traffic record, got %d", len(traffic))
 	}
@@ -39,15 +39,15 @@ func TestTrafficRecordsFilterByUserAndTime(t *testing.T) {
 		t.Fatalf("expected newest alice record from Node-A, got %s", traffic[0].NodeName)
 	}
 
-	access := svc.AccessRecords("alice@company.com", start, end, "", 0)
+	access := svc.AccessRecords("alice@example.com", start, end, "", 0)
 	if len(access) != 4 {
 		t.Fatalf("expected 4 filtered access records, got %d", len(access))
 	}
-	domainOnly := svc.AccessRecords("alice@company.com", start, end, "domain", 0)
+	domainOnly := svc.AccessRecords("alice@example.com", start, end, "domain", 0)
 	if len(domainOnly) != 3 {
 		t.Fatalf("expected 3 domain access records, got %d", len(domainOnly))
 	}
-	ipOnly := svc.AccessRecords("alice@company.com", start, end, "ip", 0)
+	ipOnly := svc.AccessRecords("alice@example.com", start, end, "ip", 0)
 	if len(ipOnly) != 1 {
 		t.Fatalf("expected 1 ip access record, got %d", len(ipOnly))
 	}
@@ -55,7 +55,7 @@ func TestTrafficRecordsFilterByUserAndTime(t *testing.T) {
 		t.Fatalf("expected ip-only filter to keep 8.8.8.8, got %+v", ipOnly[0])
 	}
 
-	summary := svc.UserActivity("alice@company.com", start, end)
+	summary := svc.UserActivity("alice@example.com", start, end)
 	if summary.UploadMB != 10 || summary.DownloadMB != 20 {
 		t.Fatalf("unexpected upload/download summary: %+v", summary)
 	}
@@ -83,7 +83,7 @@ func TestAppendCumulativeTrafficBatchUsesDelta(t *testing.T) {
 
 	first, total := svc.AppendCumulativeTrafficBatch([]TrafficRecord{{
 		Time:       "2026-04-17 10:00:00",
-		UserEmail:  "alice@company.com",
+		UserEmail:  "alice@example.com",
 		NodeName:   "Node-A",
 		UploadMB:   10,
 		DownloadMB: 20,
@@ -94,7 +94,7 @@ func TestAppendCumulativeTrafficBatchUsesDelta(t *testing.T) {
 
 	second, total := svc.AppendCumulativeTrafficBatch([]TrafficRecord{{
 		Time:       "2026-04-17 10:05:00",
-		UserEmail:  "alice@company.com",
+		UserEmail:  "alice@example.com",
 		NodeName:   "Node-A",
 		UploadMB:   10,
 		DownloadMB: 20,
@@ -105,7 +105,7 @@ func TestAppendCumulativeTrafficBatchUsesDelta(t *testing.T) {
 
 	third, total := svc.AppendCumulativeTrafficBatch([]TrafficRecord{{
 		Time:       "2026-04-17 10:10:00",
-		UserEmail:  "alice@company.com",
+		UserEmail:  "alice@example.com",
 		NodeName:   "Node-A",
 		UploadMB:   18,
 		DownloadMB: 29,
@@ -119,7 +119,7 @@ func TestAppendCumulativeTrafficBatchUsesDelta(t *testing.T) {
 
 	reset, total := svc.AppendCumulativeTrafficBatch([]TrafficRecord{{
 		Time:       "2026-04-17 10:15:00",
-		UserEmail:  "alice@company.com",
+		UserEmail:  "alice@example.com",
 		NodeName:   "Node-A",
 		UploadMB:   3,
 		DownloadMB: 4,
@@ -152,7 +152,7 @@ func TestStructuredAuditServicePersistsRecordsAcrossRestart(t *testing.T) {
 	svc.Append("settings.save", "success", "admin@local saved audit settings")
 	_, totalMB := svc.AppendCumulativeTrafficBatch([]TrafficRecord{{
 		Time:         "2026-04-18 12:00:00",
-		UserEmail:    "alice@company.com",
+		UserEmail:    "alice@example.com",
 		NodeName:     "Node-Z",
 		UploadMB:     10,
 		DownloadMB:   15,
@@ -165,7 +165,7 @@ func TestStructuredAuditServicePersistsRecordsAcrossRestart(t *testing.T) {
 	}
 	svc.AppendAccessRecords([]AccessRecord{{
 		Time:       "2026-04-18 12:01:00",
-		UserEmail:  "alice@company.com",
+		UserEmail:  "alice@example.com",
 		NodeName:   "Node-Z",
 		SourceIP:   "1.1.1.1",
 		Target:     "tcp:chat.openai.com:443",
@@ -223,11 +223,11 @@ func TestStructuredAuditServiceRetentionDeletesExpiredRows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed old log: %v", err)
 	}
-	_, err = db.ExecContext(context.Background(), `INSERT INTO audit_traffic_records (time_text, user_email, node_name, upload_mb, download_mb, request_count, source_ip, location) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, oldTraffic, "alice@company.com", "Node-Old", 1, 2, 1, "1.1.1.1", "Tokyo")
+	_, err = db.ExecContext(context.Background(), `INSERT INTO audit_traffic_records (time_text, user_email, node_name, upload_mb, download_mb, request_count, source_ip, location) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, oldTraffic, "alice@example.com", "Node-Old", 1, 2, 1, "1.1.1.1", "Tokyo")
 	if err != nil {
 		t.Fatalf("seed old traffic: %v", err)
 	}
-	_, err = db.ExecContext(context.Background(), `INSERT INTO audit_online_sessions (time_text, user_email, node_name, source_ip, last_seen_at, location) VALUES (?, ?, ?, ?, ?, ?)`, oldSession, "alice@company.com", "Node-Old", "1.1.1.1", oldSession, "Tokyo")
+	_, err = db.ExecContext(context.Background(), `INSERT INTO audit_online_sessions (time_text, user_email, node_name, source_ip, last_seen_at, location) VALUES (?, ?, ?, ?, ?, ?)`, oldSession, "alice@example.com", "Node-Old", "1.1.1.1", oldSession, "Tokyo")
 	if err != nil {
 		t.Fatalf("seed old session: %v", err)
 	}
@@ -235,7 +235,7 @@ func TestStructuredAuditServiceRetentionDeletesExpiredRows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed old node event: %v", err)
 	}
-	_, err = db.ExecContext(context.Background(), `INSERT INTO audit_access_records (time_text, user_email, node_name, source_ip, target, target_host, target_ip, target_port, network, status, detour) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, oldAccess, "alice@company.com", "Node-Old", "1.1.1.1", "tcp:old.example.com:443", "old.example.com", "", "443", "tcp", "accepted", "direct")
+	_, err = db.ExecContext(context.Background(), `INSERT INTO audit_access_records (time_text, user_email, node_name, source_ip, target, target_host, target_ip, target_port, network, status, detour) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, oldAccess, "alice@example.com", "Node-Old", "1.1.1.1", "tcp:old.example.com:443", "old.example.com", "", "443", "tcp", "accepted", "direct")
 	if err != nil {
 		t.Fatalf("seed old access: %v", err)
 	}

@@ -458,7 +458,7 @@ func (s *Service) resolveByAlias(raw string) (directoryIdentity, bool) {
 		return s.resolveByEmail(email)
 	}
 	if !strings.Contains(key, "@") {
-		key += "@company.com"
+		key += "@example.com"
 	}
 	return s.resolveByEmail(key)
 }
@@ -575,40 +575,40 @@ func demoDirectory(enabled bool) (map[string]directoryIdentity, map[string]strin
 	identities := []directoryIdentity{
 		{
 			Subject: Subject{
-				Email:    "admin@company.com",
+				Email:    "admin@example.com",
 				UserName: "平台管理员",
-				OUDN:     "OU=IT,OU=Employees,DC=company,DC=com",
-				GroupDNs: []string{"CN=VPN-Platform-Admins,OU=Groups,DC=company,DC=com"},
+				OUDN:     "OU=IT,OU=Employees,DC=example,DC=com",
+				GroupDNs: []string{"CN=VPN-Platform-Admins,OU=Groups,DC=example,DC=com"},
 			},
 			Password: "admin-directory",
 		},
 		{
 			Subject: Subject{
-				Email:    "alice@company.com",
+				Email:    "alice@example.com",
 				UserName: "Alice",
-				OUDN:     "OU=产品研发,OU=Employees,DC=company,DC=com",
-				GroupDNs: []string{"CN=VPN-Users,OU=Groups,DC=company,DC=com"},
+				OUDN:     "OU=产品研发,OU=Employees,DC=example,DC=com",
+				GroupDNs: []string{"CN=VPN-Users,OU=Groups,DC=example,DC=com"},
 			},
 			Password: "alice-directory",
 		},
 		{
 			Subject: Subject{
-				Email:    "contractor@company.com",
+				Email:    "contractor@example.com",
 				UserName: "外包账号",
-				OUDN:     "OU=Contractors,DC=company,DC=com",
-				GroupDNs: []string{"CN=Contractors,OU=Groups,DC=company,DC=com"},
+				OUDN:     "OU=Contractors,DC=example,DC=com",
+				GroupDNs: []string{"CN=Contractors,OU=Groups,DC=example,DC=com"},
 			},
 			Password: "contractor-directory",
 		},
 	}
 	directoryByMail := make(map[string]directoryIdentity, len(identities))
 	aliases := map[string]string{
-		"admin":                  "admin@company.com",
-		"admin@company.com":      "admin@company.com",
-		"alice":                  "alice@company.com",
-		"alice@company.com":      "alice@company.com",
-		"contractor":             "contractor@company.com",
-		"contractor@company.com": "contractor@company.com",
+		"admin":                  "admin@example.com",
+		"admin@example.com":      "admin@example.com",
+		"alice":                  "alice@example.com",
+		"alice@example.com":      "alice@example.com",
+		"contractor":             "contractor@example.com",
+		"contractor@example.com": "contractor@example.com",
 	}
 	for _, identity := range identities {
 		directoryByMail[identity.Email] = identity

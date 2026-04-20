@@ -91,20 +91,20 @@ func NewService(store storage.Store, authCfg ...config.AuthConfig) *Service {
 	rules := []Rule{}
 	if useDemoDefaults {
 		nodes = []DirectoryNode{
-			{Name: "Company", Depth: 0, DN: "DC=company,DC=com"},
-			{Name: "Employees", Depth: 1, DN: "OU=Employees,DC=company,DC=com"},
-			{Name: "IT", Depth: 2, DN: "OU=IT,OU=Employees,DC=company,DC=com", Selected: true},
-			{Name: "HR", Depth: 2, DN: "OU=HR,OU=Employees,DC=company,DC=com"},
-			{Name: "产品研发", Depth: 2, DN: "OU=产品研发,OU=Employees,DC=company,DC=com"},
-			{Name: "Sales", Depth: 2, DN: "OU=Sales,OU=Employees,DC=company,DC=com"},
-			{Name: "Contractors", Depth: 1, DN: "OU=Contractors,DC=company,DC=com"},
+			{Name: "Company", Depth: 0, DN: "DC=example,DC=com"},
+			{Name: "Employees", Depth: 1, DN: "OU=Employees,DC=example,DC=com"},
+			{Name: "IT", Depth: 2, DN: "OU=IT,OU=Employees,DC=example,DC=com", Selected: true},
+			{Name: "HR", Depth: 2, DN: "OU=HR,OU=Employees,DC=example,DC=com"},
+			{Name: "产品研发", Depth: 2, DN: "OU=产品研发,OU=Employees,DC=example,DC=com"},
+			{Name: "Sales", Depth: 2, DN: "OU=Sales,OU=Employees,DC=example,DC=com"},
+			{Name: "Contractors", Depth: 1, DN: "OU=Contractors,DC=example,DC=com"},
 		}
 		rules = []Rule{
-			{ID: 1, Name: "IT 管理员", MatchType: "OU", Targets: []string{"OU=IT,OU=Employees,DC=company,DC=com"}, Policy: "管理员", Enabled: true},
-			{ID: 2, Name: "产研登录组", MatchType: "OU", Targets: []string{"OU=产品研发,OU=Employees,DC=company,DC=com"}, Policy: "允许登录", Enabled: true},
-			{ID: 3, Name: "平台运维组", MatchType: "用户组", Targets: []string{"CN=VPN-Platform-Admins,OU=Groups,DC=company,DC=com"}, Policy: "管理员", Enabled: true},
-			{ID: 4, Name: "外包限制组", MatchType: "用户组", Targets: []string{"CN=Contractors,OU=Groups,DC=company,DC=com"}, Policy: "拒绝登录", Enabled: true},
-			{ID: 5, Name: "临时例外用户", MatchType: "用户", Targets: []string{"alice@company.com"}, Policy: "允许登录", Enabled: true},
+			{ID: 1, Name: "IT 管理员", MatchType: "OU", Targets: []string{"OU=IT,OU=Employees,DC=example,DC=com"}, Policy: "管理员", Enabled: true},
+			{ID: 2, Name: "产研登录组", MatchType: "OU", Targets: []string{"OU=产品研发,OU=Employees,DC=example,DC=com"}, Policy: "允许登录", Enabled: true},
+			{ID: 3, Name: "平台运维组", MatchType: "用户组", Targets: []string{"CN=VPN-Platform-Admins,OU=Groups,DC=example,DC=com"}, Policy: "管理员", Enabled: true},
+			{ID: 4, Name: "外包限制组", MatchType: "用户组", Targets: []string{"CN=Contractors,OU=Groups,DC=example,DC=com"}, Policy: "拒绝登录", Enabled: true},
+			{ID: 5, Name: "临时例外用户", MatchType: "用户", Targets: []string{"alice@example.com"}, Policy: "允许登录", Enabled: true},
 		}
 	}
 	s := &Service{
@@ -1280,14 +1280,14 @@ func staticGroupOptions(rules []Rule) []TargetOption {
 
 func staticUserOptions(rules []Rule) []TargetOption {
 	out := []TargetOption{
-		{Label: "admin@company.com", Value: "admin@company.com"},
-		{Label: "alice@company.com", Value: "alice@company.com"},
-		{Label: "contractor@company.com", Value: "contractor@company.com"},
+		{Label: "admin@example.com", Value: "admin@example.com"},
+		{Label: "alice@example.com", Value: "alice@example.com"},
+		{Label: "contractor@example.com", Value: "contractor@example.com"},
 	}
 	seen := map[string]struct{}{
-		"admin@company.com":      {},
-		"alice@company.com":      {},
-		"contractor@company.com": {},
+		"admin@example.com":      {},
+		"alice@example.com":      {},
+		"contractor@example.com": {},
 	}
 	for _, rule := range rules {
 		if normalizeMatchType(rule.MatchType) != MatchTypeUser {

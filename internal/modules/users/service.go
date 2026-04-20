@@ -442,7 +442,7 @@ func normalizeEmail(email string) string {
 		return "unknown@local"
 	}
 	if !strings.Contains(email, "@") {
-		return email + "@company.com"
+		return email + "@example.com"
 	}
 	return email
 }

@@ -34,11 +34,11 @@ func TestSQLiteStoreStructuredAuthSessionsRoundTrip(t *testing.T) {
 
 	session := AuthSessionRecord{
 		Token:     "session-token",
-		Email:     "alice@company.com",
+		Email:     "alice@example.com",
 		UserName:  "Alice",
 		Provider:  "ldap",
-		OUDN:      "OU=IT,OU=Employees,DC=company,DC=com",
-		GroupDNs:  []string{"CN=VPN-Users,OU=Groups,DC=company,DC=com"},
+		OUDN:      "OU=IT,OU=Employees,DC=example,DC=com",
+		GroupDNs:  []string{"CN=VPN-Users,OU=Groups,DC=example,DC=com"},
 		AuthAt:    time.Date(2026, 4, 20, 8, 30, 0, 0, time.UTC),
 		ReauthAt:  time.Date(2026, 4, 20, 8, 35, 0, 0, time.UTC),
 		ExpiresAt: time.Date(2026, 4, 20, 20, 30, 0, 0, time.UTC),
@@ -73,7 +73,7 @@ func TestSQLiteStoreStructuredUsersRoundTrip(t *testing.T) {
 	users := []storedUser{
 		{
 			ID:            1001,
-			Email:         "alice@company.com",
+			Email:         "alice@example.com",
 			UserName:      "Alice",
 			Status:        "active",
 			Providers:     []string{"ldap", "oidc"},
@@ -109,7 +109,7 @@ func TestSQLiteStoreStructuredPermissionsRoundTrip(t *testing.T) {
 				ID:        7,
 				Name:      "平台管理员",
 				MatchType: "用户组",
-				Targets:   []string{"CN=VPN-Platform-Admins,OU=Groups,DC=company,DC=com"},
+				Targets:   []string{"CN=VPN-Platform-Admins,OU=Groups,DC=example,DC=com"},
 				Policy:    "管理员",
 				Enabled:   true,
 			},
@@ -137,20 +137,20 @@ func TestSQLiteStoreStructuredNodesRoundTrip(t *testing.T) {
 	nodes := []storedNode{
 		{
 			ID:             1,
-			Name:           "上海 IEPL 01",
-			Group:          "核心",
-			Region:         "上海",
+			Name:           "Tokyo Edge 01",
+			Group:          "Core",
+			Region:         "Tokyo",
 			Protocol:       "vmess",
 			NodeType:       "xray",
 			ClassLabel:     "Lv.1",
 			TrafficRate:    "1.0",
-			Host:           "sh-01.edge.company.com",
+			Host:           "tokyo-01.edge.example.com",
 			Port:           443,
 			ListenIP:       "0.0.0.0",
 			SendIP:         "0.0.0.0",
 			Security:       "reality",
 			Transport:      "tcp",
-			SNI:            "gateway.company.com",
+			SNI:            "ingress.example.com",
 			Path:           "",
 			HostHeader:     "",
 			PublicKey:      "public-key",
@@ -167,8 +167,8 @@ func TestSQLiteStoreStructuredNodesRoundTrip(t *testing.T) {
 			BandwidthUsed:  "640 MB",
 			BandwidthLimit: "0",
 			Enabled:        true,
-			Tags:           []string{"IEPL", "低延迟"},
-			Description:    "主力节点",
+			Tags:           []string{"demo", "low-latency"},
+			Description:    "Primary demo node",
 		},
 	}
 
@@ -192,8 +192,8 @@ func TestSQLiteStoreStructuredSubscriptionsRoundTrip(t *testing.T) {
 
 	payload := storedSubscriptionsPayload{
 		Users: map[string]storedUserSubscription{
-			"alice@company.com": {
-				Email: "alice@company.com",
+			"alice@example.com": {
+				Email: "alice@example.com",
 				Token: "sub-token",
 				URLs: map[string]string{
 					"clash": "https://panel.example.com/sub/sub-token/clash",
@@ -208,7 +208,7 @@ func TestSQLiteStoreStructuredSubscriptionsRoundTrip(t *testing.T) {
 				ClientType:      "clash",
 				Enabled:         true,
 				AssignedNodeIDs: []int64{1, 2},
-				Rules:           []string{"默认规则", "企业内网直连"},
+				Rules:           []string{"默认规则", "示例私有域名直连"},
 				ProxyGroupsRaw:  "- name: Proxy\n  type: select\n",
 				RulesRaw:        "- MATCH,Proxy\n",
 				Description:     "适用于 Clash Meta / Mihomo",

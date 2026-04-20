@@ -269,8 +269,8 @@ func (s *Server) handleSSOScan(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.tmpl.ExecuteTemplate(w, "sso_scan.gohtml", map[string]any{
 		"Title":            "SSO 登录",
-		"AdminCallbackURL": "/callback/enterprise?email=admin@company.com&state=" + url.QueryEscape(state),
-		"UserCallbackURL":  "/callback/enterprise?email=alice@company.com&state=" + url.QueryEscape(state),
+		"AdminCallbackURL": "/callback/enterprise?email=admin@example.com&state=" + url.QueryEscape(state),
+		"UserCallbackURL":  "/callback/enterprise?email=alice@example.com&state=" + url.QueryEscape(state),
 	})
 }
 

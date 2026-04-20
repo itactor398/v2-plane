@@ -1,6 +1,6 @@
 server:
   listen: "0.0.0.0:9090"
-  public_base_url: "https://control.company.com"
+  public_base_url: "https://control.example.com"
 
 database:
   enabled: true
@@ -28,9 +28,9 @@ auth:
     email: "admin@local"
     user_name: "平台管理员"
   ldap:
-    host: "ad.company.com:636"
-    base_dn: "OU=Employees,DC=company,DC=com"
-    bind_dn: "CN=svc_sspanel,OU=Service Accounts,DC=company,DC=com"
+    host: "ad.example.com:636"
+    base_dn: "OU=Employees,DC=example,DC=com"
+    bind_dn: "CN=svc_v2_plane,OU=Service Accounts,DC=example,DC=com"
     # 建议通过 V2_PLANE_LDAP_BIND_PASSWORD 注入。
     bind_password: ""
     login_field: "sAMAccountName"
@@ -41,11 +41,11 @@ auth:
     starttls: false
     insecure_skip_verify: false
   oidc:
-    issuer: "https://sso.company.com"
+    issuer: "https://sso.example.com"
     client_id: "v2-plane"
     # 建议通过 V2_PLANE_OIDC_CLIENT_SECRET 注入。
     client_secret: ""
-    redirect_uri: "https://panel.company.com/_auth/callback/enterprise"
+    redirect_uri: "https://panel.example.com/_auth/callback/enterprise"
     email_claim: "email"
     user_name_claim: "preferred_username"
     groups_claim: "groups"

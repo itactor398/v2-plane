@@ -67,9 +67,9 @@ func NewService(store storage.Store, userService *users.Service, nodeService *no
 				Name:           "Clash Meta 标准",
 				ClientType:     "clash",
 				Enabled:        true,
-				Rules:          []string{"默认规则", "企业内网直连"},
+				Rules:          []string{"默认规则", "示例私有域名直连"},
 				ProxyGroupsRaw: "- name: Proxy\n  type: select\n  proxies:\n    - Auto\n    - '{{ALL_NODES}}'\n    - DIRECT\n",
-				RulesRaw:       "- GEOIP,PRIVATE,DIRECT\n- DOMAIN-SUFFIX,company.com,DIRECT\n- MATCH,Proxy\n",
+				RulesRaw:       "- GEOIP,PRIVATE,DIRECT\n- DOMAIN-SUFFIX,internal.example.com,DIRECT\n- DOMAIN-SUFFIX,home.arpa,DIRECT\n- MATCH,Proxy\n",
 				Description:    "适用于 Clash Meta / Mihomo",
 			},
 			{ID: 2, Name: "sing-box 标准", ClientType: "singbox", Enabled: true, Description: "适用于 sing-box"},
@@ -1156,10 +1156,10 @@ func clashRules(profile *ClientProfile) []string {
 		"GEOIP,PRIVATE,DIRECT",
 		"DOMAIN,localhost,DIRECT",
 	}
-	if hasRule(profile, "企业内网直连") {
+	if hasRule(profile, "示例私有域名直连") {
 		rules = append(rules,
-			"DOMAIN-SUFFIX,company.com,DIRECT",
-			"DOMAIN-SUFFIX,corp.local,DIRECT",
+			"DOMAIN-SUFFIX,internal.example.com,DIRECT",
+			"DOMAIN-SUFFIX,home.arpa,DIRECT",
 		)
 	}
 	rules = append(rules, "MATCH,Proxy")
