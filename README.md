@@ -155,6 +155,8 @@ go run ./cmd/server
 - 生产环境建议使用 `PostgreSQL`，不要长期使用 Demo 的 `SQLite`
 - 建议把控制面放在反向代理之后，由反向代理负责 TLS
 - 建议把进程托管给 `systemd`、`supervisord` 或其他进程管理器
+- 如果使用仓库内的 `systemd` 样例，先执行 `make build build-nodeagent` 生成对应二进制
+- 仓库内已提供 `systemd` 样例：`./deploy/systemd/v2-plane.service`、`./deploy/systemd/v2-plane-node-agent.service`
 
 ## 节点怎么接入：`node-agent`
 

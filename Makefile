@@ -1,9 +1,15 @@
 APP := v2-plane
+NODE_AGENT_APP := v2-plane-node-agent
 
-.PHONY: build test run demo demo-reset verify-auth nodeagent-once nodeagent-run nodeagent-stop
+.PHONY: build build-nodeagent build-all test run demo demo-reset verify-auth nodeagent-once nodeagent-run nodeagent-stop
 
 build:
 	go build -o bin/$(APP) ./cmd/server
+
+build-nodeagent:
+	go build -o bin/$(NODE_AGENT_APP) ./cmd/nodeagent
+
+build-all: build build-nodeagent
 
 test:
 	go test ./...
