@@ -124,3 +124,7 @@ then this file should be updated to record:
 - the applicable license
 - the files affected
 - any attribution text that must be preserved
+
+## Feedback
+
+If you believe any third-party code, template, asset, attribution, or license notice in this repository is missing, inaccurate, or potentially infringing, please report it. The intention of this project is to learn, experiment, and build in good faith, and any confirmed issue should be corrected promptly.
