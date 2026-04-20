@@ -1,0 +1,142 @@
+{{ define "admin_sidebar_styles" }}
+    .sidebar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: 240px;
+      padding: 26px 16px 20px;
+      background: linear-gradient(180deg, rgba(255,255,255,.98) 0%, rgba(248,250,252,.98) 100%);
+      border-right: 1px solid var(--line);
+      box-shadow: inset -1px 0 0 rgba(15,23,42,.02);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 24px;
+      padding: 10px 12px;
+      border: 1px solid rgba(148,163,184,.14);
+      border-radius: 14px;
+      background: linear-gradient(180deg, rgba(255,255,255,.96) 0%, rgba(243,244,246,.96) 100%);
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+    .brand::before {
+      content: "▦";
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 18px;
+      height: 18px;
+      border-radius: 6px;
+      background: rgba(29,78,216,.08);
+      color: var(--blue, var(--accent));
+      font-size: 12px;
+      line-height: 1;
+    }
+    .nav { display: grid; gap: 8px; }
+    .nav-collapsible { display: grid; gap: 8px; }
+    .nav-submenu { display: grid; gap: 8px; }
+    .nav a,
+    .nav-group {
+      position: relative;
+      min-height: 44px;
+      padding: 0 12px 0 40px;
+      border-radius: 12px;
+      transition: background .16s ease, color .16s ease, box-shadow .16s ease;
+    }
+    .nav a.subnav {
+      margin-left: 10px;
+      padding-left: 40px;
+      min-height: 40px;
+    }
+    .nav a::before,
+    .nav-group::before {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      position: absolute;
+      left: 14px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 18px;
+      height: 18px;
+      border-radius: 6px;
+      background: var(--nav-icon-bg, rgba(148,163,184,.14));
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.42);
+      color: var(--nav-icon-fg, #64748b);
+      font-size: 13px;
+      line-height: 1;
+      transition: color .16s ease, background .16s ease, transform .16s ease;
+    }
+    .nav-group {
+      --nav-icon-bg: rgba(30,64,175,.10);
+      --nav-icon-fg: #1e40af;
+    }
+    .nav-group::before { content: "▦"; }
+    .nav a[href="/admin/dashboard"] {
+      --nav-icon-bg: rgba(37,99,235,.12);
+      --nav-icon-fg: #2563eb;
+    }
+    .nav a[href="/admin/dashboard"]::before { content: "◫"; }
+    .nav a[href="/admin/users"] {
+      --nav-icon-bg: rgba(5,150,105,.12);
+      --nav-icon-fg: #059669;
+    }
+    .nav a[href="/admin/users"]::before { content: "≣"; }
+    .nav a[href="/admin/permissions"] {
+      --nav-icon-bg: rgba(124,58,237,.12);
+      --nav-icon-fg: #7c3aed;
+    }
+    .nav a[href="/admin/permissions"]::before { content: "◇"; }
+    .nav a[href="/admin/nodes"] {
+      --nav-icon-bg: rgba(234,88,12,.12);
+      --nav-icon-fg: #ea580c;
+    }
+    .nav a[href="/admin/nodes"]::before { content: "◎"; }
+    .nav a[href="/admin/subscriptions"] {
+      --nav-icon-bg: rgba(14,116,144,.12);
+      --nav-icon-fg: #0e7490;
+    }
+    .nav a[href="/admin/subscriptions"]::before { content: "⇄"; }
+    .nav a[href="/admin/audit"] {
+      --nav-icon-bg: rgba(217,119,6,.12);
+      --nav-icon-fg: #d97706;
+    }
+    .nav a[href="/admin/audit"]::before { content: "◍"; }
+    .nav a[href="/admin/settings"] {
+      --nav-icon-bg: rgba(220,38,38,.12);
+      --nav-icon-fg: #dc2626;
+    }
+    .nav a[href="/admin/settings"]::before { content: "⚙"; }
+    .nav a[href="/admin/logs"] {
+      --nav-icon-bg: rgba(71,85,105,.14);
+      --nav-icon-fg: #475569;
+    }
+    .nav a[href="/admin/logs"]::before { content: "⋯"; }
+    .nav a.active,
+    .nav a:hover,
+    .nav-group:hover {
+      background: var(--soft);
+      color: var(--ink);
+      box-shadow: inset 0 0 0 1px rgba(29,78,216,.08);
+    }
+    .nav a.active::before,
+    .nav a:hover::before,
+    .nav-group:hover::before {
+      transform: translateY(-50%) scale(1.04);
+    }
+    @media (max-width: 760px) {
+      .sidebar {
+        padding: 18px 14px;
+        box-shadow: none;
+      }
+      .brand {
+        margin-bottom: 18px;
+      }
+    }
+{{ end }}

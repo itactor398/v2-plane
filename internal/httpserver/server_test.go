@@ -123,11 +123,8 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	}
 	assertBodyContains(t, userPage, "获取订阅")
 	assertBodyContains(t, userPage, "点击复制")
-	assertBodyContains(t, userPage, "可用节点")
 	assertBodyContains(t, userPage, "在线数量")
-	assertBodyContains(t, userPage, "在线用户")
-	assertBodyContains(t, userPage, "带宽")
-	assertBodyContains(t, userPage, "入口")
+	assertBodyNotContains(t, userPage, "可用节点")
 	assertBodyNotContains(t, userPage, "tab-universal")
 
 	nodesPage := performRequest(t, handler, http.MethodGet, "/admin/nodes", "", []*http.Cookie{adminCookie})
@@ -173,6 +170,8 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 		t.Fatalf("expected subscriptions page 200, got %d", subscriptionsPage.Code)
 	}
 	assertBodyContains(t, subscriptionsPage, "客户端模板")
+	assertBodyContains(t, subscriptionsPage, "新增模板")
+	assertBodyContains(t, subscriptionsPage, "客户端类型")
 
 	createProfile := performRequest(t, handler, http.MethodPost, "/admin/subscriptions/create", url.Values{
 		"name":             {"Smoke Clash Profile"},

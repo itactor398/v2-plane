@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -11,6 +12,11 @@ import (
 	"strings"
 	"syscall"
 	"time"
+)
+
+const (
+	defaultSyncInterval  = 60 * time.Second
+	defaultRetryInterval = 10 * time.Second
 )
 
 type Config struct {
@@ -35,8 +41,10 @@ type Config struct {
 }
 
 type Agent struct {
-	cfg    Config
-	client *http.Client
+	cfg     Config
+	client  *http.Client
+	runSync func(context.Context) error
+	logf    func(string, ...any)
 }
 
 type AuditEventPush struct {
@@ -143,7 +151,7 @@ func New(cfg Config) (*Agent, error) {
 		cfg.XrayAPIAddress = "127.0.0.1:10085"
 	}
 	if cfg.SyncInterval <= 0 {
-		cfg.SyncInterval = 60 * time.Second
+		cfg.SyncInterval = defaultSyncInterval
 	}
 	if !cfg.TrafficAuditEnabled {
 		cfg.TrafficAuditEnabled = true
@@ -151,12 +159,15 @@ func New(cfg Config) (*Agent, error) {
 	if !cfg.AccessAuditEnabled {
 		cfg.AccessAuditEnabled = true
 	}
-	return &Agent{
+	agent := &Agent{
 		cfg: cfg,
 		client: &http.Client{
 			Timeout: 10 * time.Second,
 		},
-	}, nil
+	}
+	agent.runSync = agent.SyncOnce
+	agent.logf = log.Printf
+	return agent, nil
 }
 
 func (a *Agent) SyncOnce(ctx context.Context) error {
@@ -198,20 +209,51 @@ func (a *Agent) SyncOnce(ctx context.Context) error {
 }
 
 func (a *Agent) Run(ctx context.Context) error {
-	if err := a.SyncOnce(ctx); err != nil {
-		return err
-	}
-	ticker := time.NewTicker(a.cfg.SyncInterval)
-	defer ticker.Stop()
 	for {
-		select {
-		case <-ctx.Done():
+		err := a.runSync(ctx)
+		if ctx.Err() != nil {
 			return nil
-		case <-ticker.C:
-			if err := a.SyncOnce(ctx); err != nil {
-				return err
+		}
+
+		delay := a.syncInterval()
+		if err != nil {
+			delay = a.retryInterval()
+			if a.logf != nil {
+				a.logf("node-agent sync failed: %v; retrying in %s", err, delay)
 			}
 		}
+		if err := waitForNextSync(ctx, delay); err != nil {
+			return nil
+		}
+	}
+}
+
+func (a *Agent) syncInterval() time.Duration {
+	if a == nil || a.cfg.SyncInterval <= 0 {
+		return defaultSyncInterval
+	}
+	return a.cfg.SyncInterval
+}
+
+func (a *Agent) retryInterval() time.Duration {
+	interval := a.syncInterval()
+	if interval > defaultRetryInterval {
+		return defaultRetryInterval
+	}
+	return interval
+}
+
+func waitForNextSync(ctx context.Context, delay time.Duration) error {
+	if delay <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
 	}
 }
 

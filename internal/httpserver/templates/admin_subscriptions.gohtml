@@ -52,6 +52,7 @@
     .card-head { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:18px 20px; border-bottom:1px solid var(--line); }
     .card-head h2 { margin:0; font-size:18px; }
     .card-head p { margin:6px 0 0; color:var(--muted); font-size:13px; }
+    .button-group { display:flex; flex-wrap:wrap; gap:8px; }
     .card-head .primary, .actions button, .dialog-actions button {
       display:inline-flex; align-items:center; justify-content:center; min-height:36px; padding:0 12px; border-radius:10px;
       border:1px solid var(--line); background:#fff; color:var(--ink); font-size:13px; font-weight:700; cursor:pointer; text-decoration:none;
@@ -70,6 +71,15 @@
     .actions { display:flex; flex-wrap:wrap; gap:8px; }
     .actions form { margin:0; }
     .actions .delete { color:var(--danger); border-color:rgba(180,35,24,.25); background:rgba(180,35,24,.06); }
+    .cell-lines { display:grid; gap:4px; }
+    .cell-lines span { display:block; }
+    .cell-secondary {
+      display:block;
+      margin-top:6px;
+      color:var(--muted);
+      font-size:12px;
+      line-height:1.6;
+    }
     .modal {
       position:fixed; inset:0; display:none; align-items:center; justify-content:center;
       background:rgba(15,23,42,.28); padding:24px; z-index:30;
@@ -96,6 +106,15 @@
     .field label { color:var(--muted); font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; }
     .field input, .field select, .field textarea { min-height:42px; padding:0 12px; border:1px solid var(--line); border-radius:12px; background:#fff; color:var(--ink); font-size:14px; }
     .field textarea { min-height:110px; padding:12px; resize:vertical; }
+    .client-type-note {
+      padding:12px 14px;
+      border:1px solid var(--line);
+      border-radius:12px;
+      background:rgba(29,78,216,.04);
+      color:var(--muted);
+      font-size:13px;
+      line-height:1.7;
+    }
     .inline-actions { display:flex; flex-wrap:wrap; gap:8px; }
     .inline-actions button {
       min-height:34px; padding:0 12px; border-radius:10px; border:1px solid var(--line); background:#fff; color:var(--ink); font-size:13px; font-weight:700; cursor:pointer;
@@ -157,6 +176,7 @@
       .card { overflow-x:auto; }
       table { min-width:920px; }
     }
+{{ template "admin_sidebar_styles" . }}
   </style>
 </head>
 <body>
@@ -216,7 +236,9 @@
             <h2>订阅地址规则</h2>
             <p>当前通用订阅地址格式和模板总览。</p>
           </div>
-          <button class="primary" type="button" id="open-create-profile">新增模板</button>
+          <div class="button-group">
+            <button class="primary" type="button" id="open-create-profile">新增模板</button>
+          </div>
         </div>
         <div class="meta">当前通用订阅地址格式：<span class="token">{{ .SampleAddress }}</span></div>
       </section>
@@ -235,7 +257,6 @@
               <th>客户端类型</th>
               <th>状态</th>
               <th>节点分配</th>
-              <th>规则</th>
               <th>说明</th>
               <th>操作</th>
             </tr>
@@ -247,8 +268,7 @@
               <td><span class="badge badge-soft">{{ .ClientType }}</span></td>
               <td>{{ if .Enabled }}<span class="badge badge-ok">已启用</span>{{ else }}<span class="badge badge-off">已停用</span>{{ end }}</td>
               <td>{{ if .AssignedNodeIDs }}指定 {{ len .AssignedNodeIDs }} 个节点{{ else }}全部启用节点{{ end }}</td>
-              <td>{{ join .Rules " / " }}</td>
-              <td>{{ .Description }}</td>
+              <td>{{ if .Rules }}{{ join .Rules " / " }}{{ else if .Description }}{{ .Description }}{{ else }}-{{ end }}</td>
               <td>
                 <div class="actions">
                   <button
@@ -286,21 +306,26 @@
         <h3>新增模板</h3>
         <button type="button" class="close-modal">关闭</button>
       </div>
-      <form method="post" action="/admin/subscriptions/create">
-        <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
-        <div class="dialog-body">
+      <div class="dialog-body">
+        <div class="field" style="margin-bottom:16px;">
+          <label>客户端类型</label>
+          <select id="create-profile-client-type">
+            <option value="clash">clash</option>
+            <option value="singbox">singbox</option>
+            <option value="v2ray">v2ray</option>
+          </select>
+        </div>
+
+        <form method="post" action="/admin/subscriptions/create" data-profile-form="clash">
+          <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
+          <input type="hidden" name="client_type" value="clash">
           <div class="form">
             <div class="field">
               <label>模板名称</label>
               <input type="text" name="name">
             </div>
-            <div class="field">
-              <label>客户端类型</label>
-              <select name="client_type" id="create-client-type">
-                <option value="clash">clash</option>
-                <option value="singbox">singbox</option>
-                <option value="v2ray">v2ray</option>
-              </select>
+            <div class="field" style="grid-column:1 / -1;">
+              <div class="client-type-note">Clash 模板支持规则包、Proxy Groups 和 Rules 自定义。</div>
             </div>
             <div class="field">
               <label>状态</label>
@@ -309,13 +334,9 @@
                 <option value="false">停用</option>
               </select>
             </div>
-            <div class="field">
-              <label>说明</label>
-              <input type="text" name="description">
-            </div>
             <div class="field" style="grid-column:1 / -1;">
-              <label>规则（每行一条）</label>
-              <textarea name="rules"></textarea>
+              <label>模板说明</label>
+              <input type="text" name="rules">
             </div>
             <div class="field" style="grid-column:1 / -1;">
               <label>Proxy Groups（Clash）</label>
@@ -349,63 +370,33 @@
               </div>
             </div>
           </div>
-        </div>
-        <div class="dialog-actions">
-          <button type="button" class="close-modal">取消</button>
-          <button class="primary" type="submit">保存</button>
-        </div>
-      </form>
-    </div>
-  </div>
+          <div class="dialog-actions">
+            <button type="button" class="close-modal">取消</button>
+            <button class="primary" type="submit">保存</button>
+          </div>
+        </form>
 
-  <div id="edit-profile-modal" class="modal">
-    <div class="dialog">
-      <div class="dialog-head">
-        <h3>编辑模板</h3>
-        <button type="button" class="close-modal">关闭</button>
-      </div>
-      <form method="post" action="/admin/subscriptions/update">
-        <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
-        <input type="hidden" name="profile_id" id="edit-profile-id">
-        <div class="dialog-body">
+        <form method="post" action="/admin/subscriptions/create" data-profile-form="singbox" hidden>
+          <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
+          <input type="hidden" name="client_type" value="singbox">
           <div class="form">
             <div class="field">
               <label>模板名称</label>
-              <input type="text" name="name" id="edit-profile-name">
+              <input type="text" name="name">
             </div>
-            <div class="field">
-              <label>客户端类型</label>
-              <select name="client_type" id="edit-profile-client-type">
-                <option value="clash">clash</option>
-                <option value="singbox">singbox</option>
-                <option value="v2ray">v2ray</option>
-              </select>
+            <div class="field" style="grid-column:1 / -1;">
+              <div class="client-type-note">sing-box 模板当前只支持基础信息和节点分配，规则字段暂未适配。</div>
             </div>
             <div class="field">
               <label>状态</label>
-              <select name="enabled" id="edit-profile-enabled">
+              <select name="enabled">
                 <option value="true">启用</option>
                 <option value="false">停用</option>
               </select>
             </div>
             <div class="field">
-              <label>说明</label>
-              <input type="text" name="description" id="edit-profile-description">
-            </div>
-            <div class="field" style="grid-column:1 / -1;">
-              <label>规则（每行一条）</label>
-              <textarea name="rules" id="edit-profile-rules"></textarea>
-            </div>
-            <div class="field" style="grid-column:1 / -1;">
-              <label>Proxy Groups（Clash）</label>
-              <div class="inline-actions">
-                <button type="button" class="fill-clash-example">填充 Clash 示例模板</button>
-              </div>
-              <textarea name="proxy_groups_raw" id="edit-profile-proxy-groups" placeholder="支持直接粘贴 proxy-groups 片段；可用占位符：{{`{{ALL_NODES}}`}}、{{`{{GROUP:核心}}`}}、{{`{{REGION:香港}}`}}、{{`{{TAG:试用}}`}}"></textarea>
-            </div>
-            <div class="field" style="grid-column:1 / -1;">
-              <label>Rules（Clash）</label>
-              <textarea name="rules_raw" id="edit-profile-rules-raw" placeholder="支持直接粘贴 rules 片段；按 YAML 列表格式编写"></textarea>
+              <label>模板说明</label>
+              <input type="text" name="rules">
             </div>
             <div class="field" style="grid-column:1 / -1;">
               <label>节点分配</label>
@@ -415,7 +406,7 @@
                   {{ range .Nodes }}
                   <label class="node-option">
                     <div class="node-option-head">
-                      <input type="checkbox" name="node_ids" value="{{ .ID }}" class="edit-profile-node-id">
+                      <input type="checkbox" name="node_ids" value="{{ .ID }}">
                       <div>
                         <strong>{{ .Name }}</strong>
                         <span>{{ .Region }} / {{ .Protocol }} / {{ .Security }} / {{ .Transport }}</span>
@@ -428,12 +419,237 @@
               </div>
             </div>
           </div>
+          <div class="dialog-actions">
+            <button type="button" class="close-modal">取消</button>
+            <button class="primary" type="submit">保存</button>
+          </div>
+        </form>
+
+        <form method="post" action="/admin/subscriptions/create" data-profile-form="v2ray" hidden>
+          <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
+          <input type="hidden" name="client_type" value="v2ray">
+          <div class="form">
+            <div class="field">
+              <label>模板名称</label>
+              <input type="text" name="name">
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <div class="client-type-note">v2ray 模板当前只输出分享链接，规则字段暂未适配。</div>
+            </div>
+            <div class="field">
+              <label>状态</label>
+              <select name="enabled">
+                <option value="true">启用</option>
+                <option value="false">停用</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>模板说明</label>
+              <input type="text" name="rules">
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>节点分配</label>
+              <div class="node-picker">
+                <div class="node-picker-hint">未勾选任何节点时，默认使用全部启用节点；勾选后，该客户端模板只会下发选中的节点。</div>
+                <div class="node-grid">
+                  {{ range .Nodes }}
+                  <label class="node-option">
+                    <div class="node-option-head">
+                      <input type="checkbox" name="node_ids" value="{{ .ID }}">
+                      <div>
+                        <strong>{{ .Name }}</strong>
+                        <span>{{ .Region }} / {{ .Protocol }} / {{ .Security }} / {{ .Transport }}</span>
+                      </div>
+                    </div>
+                    <span>{{ .Host }}:{{ .Port }}</span>
+                  </label>
+                  {{ end }}
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="dialog-actions">
+            <button type="button" class="close-modal">取消</button>
+            <button class="primary" type="submit">保存</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div id="edit-profile-modal" class="modal">
+    <div class="dialog">
+      <div class="dialog-head">
+        <h3>编辑模板</h3>
+        <button type="button" class="close-modal">关闭</button>
+      </div>
+      <div class="dialog-body">
+        <div class="field" style="margin-bottom:16px;">
+          <label>客户端类型</label>
+          <input type="text" id="edit-profile-client-type-display" readonly>
         </div>
-        <div class="dialog-actions">
-          <button type="button" class="close-modal">取消</button>
-          <button class="primary" type="submit">保存</button>
-        </div>
-      </form>
+
+        <form method="post" action="/admin/subscriptions/update" data-profile-form="clash">
+          <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
+          <input type="hidden" name="profile_id">
+          <input type="hidden" name="client_type" value="clash">
+          <div class="form">
+            <div class="field">
+              <label>模板名称</label>
+              <input type="text" name="name">
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <div class="client-type-note">Clash 模板支持规则包、Proxy Groups 和 Rules 自定义。</div>
+            </div>
+            <div class="field">
+              <label>状态</label>
+              <select name="enabled">
+                <option value="true">启用</option>
+                <option value="false">停用</option>
+              </select>
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>模板说明</label>
+              <input type="text" name="rules">
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>Proxy Groups（Clash）</label>
+              <div class="inline-actions">
+                <button type="button" class="fill-clash-example">填充 Clash 示例模板</button>
+              </div>
+              <textarea name="proxy_groups_raw" placeholder="支持直接粘贴 proxy-groups 片段；可用占位符：{{`{{ALL_NODES}}`}}、{{`{{GROUP:核心}}`}}、{{`{{REGION:香港}}`}}、{{`{{TAG:试用}}`}}"></textarea>
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>Rules（Clash）</label>
+              <textarea name="rules_raw" placeholder="支持直接粘贴 rules 片段；按 YAML 列表格式编写"></textarea>
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>节点分配</label>
+              <div class="node-picker">
+                <div class="node-picker-hint">未勾选任何节点时，默认使用全部启用节点；勾选后，该客户端模板只会下发选中的节点。</div>
+                <div class="node-grid">
+                  {{ range .Nodes }}
+                  <label class="node-option">
+                    <div class="node-option-head">
+                      <input type="checkbox" name="node_ids" value="{{ .ID }}">
+                      <div>
+                        <strong>{{ .Name }}</strong>
+                        <span>{{ .Region }} / {{ .Protocol }} / {{ .Security }} / {{ .Transport }}</span>
+                      </div>
+                    </div>
+                    <span>{{ .Host }}:{{ .Port }}</span>
+                  </label>
+                  {{ end }}
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="dialog-actions">
+            <button type="button" class="close-modal">取消</button>
+            <button class="primary" type="submit">保存</button>
+          </div>
+        </form>
+
+        <form method="post" action="/admin/subscriptions/update" data-profile-form="singbox" hidden>
+          <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
+          <input type="hidden" name="profile_id">
+          <input type="hidden" name="client_type" value="singbox">
+          <div class="form">
+            <div class="field">
+              <label>模板名称</label>
+              <input type="text" name="name">
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <div class="client-type-note">sing-box 模板当前只支持基础信息和节点分配，规则字段暂未适配。</div>
+            </div>
+            <div class="field">
+              <label>状态</label>
+              <select name="enabled">
+                <option value="true">启用</option>
+                <option value="false">停用</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>模板说明</label>
+              <input type="text" name="rules">
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>节点分配</label>
+              <div class="node-picker">
+                <div class="node-picker-hint">未勾选任何节点时，默认使用全部启用节点；勾选后，该客户端模板只会下发选中的节点。</div>
+                <div class="node-grid">
+                  {{ range .Nodes }}
+                  <label class="node-option">
+                    <div class="node-option-head">
+                      <input type="checkbox" name="node_ids" value="{{ .ID }}">
+                      <div>
+                        <strong>{{ .Name }}</strong>
+                        <span>{{ .Region }} / {{ .Protocol }} / {{ .Security }} / {{ .Transport }}</span>
+                      </div>
+                    </div>
+                    <span>{{ .Host }}:{{ .Port }}</span>
+                  </label>
+                  {{ end }}
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="dialog-actions">
+            <button type="button" class="close-modal">取消</button>
+            <button class="primary" type="submit">保存</button>
+          </div>
+        </form>
+
+        <form method="post" action="/admin/subscriptions/update" data-profile-form="v2ray" hidden>
+          <input type="hidden" name="csrf_token" value="{{ .CSRFToken }}">
+          <input type="hidden" name="profile_id">
+          <input type="hidden" name="client_type" value="v2ray">
+          <div class="form">
+            <div class="field">
+              <label>模板名称</label>
+              <input type="text" name="name">
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <div class="client-type-note">v2ray 模板当前只输出分享链接，规则字段暂未适配。</div>
+            </div>
+            <div class="field">
+              <label>状态</label>
+              <select name="enabled">
+                <option value="true">启用</option>
+                <option value="false">停用</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>模板说明</label>
+              <input type="text" name="rules">
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label>节点分配</label>
+              <div class="node-picker">
+                <div class="node-picker-hint">未勾选任何节点时，默认使用全部启用节点；勾选后，该客户端模板只会下发选中的节点。</div>
+                <div class="node-grid">
+                  {{ range .Nodes }}
+                  <label class="node-option">
+                    <div class="node-option-head">
+                      <input type="checkbox" name="node_ids" value="{{ .ID }}">
+                      <div>
+                        <strong>{{ .Name }}</strong>
+                        <span>{{ .Region }} / {{ .Protocol }} / {{ .Security }} / {{ .Transport }}</span>
+                      </div>
+                    </div>
+                    <span>{{ .Host }}:{{ .Port }}</span>
+                  </label>
+                  {{ end }}
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="dialog-actions">
+            <button type="button" class="close-modal">取消</button>
+            <button class="primary" type="submit">保存</button>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
 
@@ -441,10 +657,10 @@
     const createProfileModal = document.getElementById('create-profile-modal');
     const editProfileModal = document.getElementById('edit-profile-modal');
     const openCreateProfileButton = document.getElementById('open-create-profile');
+    const createProfileTypeField = document.getElementById('create-profile-client-type');
+    const editProfileTypeDisplay = document.getElementById('edit-profile-client-type-display');
     const closeModalButtons = document.querySelectorAll('.close-modal');
     const editButtons = document.querySelectorAll('.edit-profile');
-    const createProfileForm = createProfileModal.querySelector('form');
-    const editProfileForm = editProfileModal.querySelector('form');
 
     function openModal(modal) {
       modal.classList.add('open');
@@ -454,20 +670,21 @@
       modal.classList.remove('open');
     }
 
+    function syncProfileForms(modal, clientType) {
+      modal.querySelectorAll('form[data-profile-form]').forEach((form) => {
+        form.hidden = form.dataset.profileForm !== clientType;
+      });
+    }
+
     function fillClashExample(scope) {
-      const rulesTagField = scope.querySelector('textarea[name="rules"]');
+      const rulesTagField = scope.querySelector('input[name="rules"]');
       const groupsField = scope.querySelector('textarea[name="proxy_groups_raw"]');
       const rulesField = scope.querySelector('textarea[name="rules_raw"]');
-      const clientTypeField = scope.querySelector('select[name="client_type"]');
-
-      if (clientTypeField) {
-        clientTypeField.value = 'clash';
-      }
       if (rulesTagField) {
-        rulesTagField.value = '默认规则\n企业内网直连\nAI 分流\n媒体分流';
+        rulesTagField.value = '默认规则 / 企业内网直连 / AI 分流 / 媒体分流';
       }
-        if (groupsField) {
-          groupsField.value = `- name: 👉节点选择
+      if (groupsField) {
+        groupsField.value = `- name: 👉节点选择
   type: select
   proxies:
     - '{{`{{ALL_NODES}}`}}'
@@ -543,22 +760,72 @@
       }
     }
 
-    openCreateProfileButton.addEventListener('click', () => openModal(createProfileModal));
+    function profileTypeLabel(clientType) {
+      switch (clientType) {
+      case 'clash':
+        return 'clash';
+      case 'singbox':
+        return 'singbox';
+      case 'v2ray':
+        return 'v2ray';
+      default:
+        return clientType;
+      }
+    }
+
+    if (openCreateProfileButton) {
+      openCreateProfileButton.addEventListener('click', () => {
+        createProfileTypeField.value = 'clash';
+        syncProfileForms(createProfileModal, 'clash');
+        openModal(createProfileModal);
+      });
+    }
+
+    if (createProfileTypeField) {
+      createProfileTypeField.addEventListener('change', () => {
+        syncProfileForms(createProfileModal, createProfileTypeField.value);
+      });
+      syncProfileForms(createProfileModal, createProfileTypeField.value);
+    }
+
+    function populateEditModal(button) {
+      const clientType = button.dataset.clientType;
+      syncProfileForms(editProfileModal, clientType);
+      editProfileTypeDisplay.value = profileTypeLabel(clientType);
+      const form = editProfileModal.querySelector(`form[data-profile-form="${clientType}"]`);
+      if (!form) {
+        return false;
+      }
+
+      form.querySelector('input[name="profile_id"]').value = button.dataset.id;
+      form.querySelector('input[name="name"]').value = button.dataset.name;
+      form.querySelector('select[name="enabled"]').value = button.dataset.enabled;
+
+      const rulesField = form.querySelector('input[name="rules"]');
+      if (rulesField) {
+        rulesField.value = button.dataset.rules || button.dataset.description || '';
+      }
+      const proxyGroupsField = form.querySelector('textarea[name="proxy_groups_raw"]');
+      if (proxyGroupsField) {
+        proxyGroupsField.value = button.dataset.proxyGroupsRaw || '';
+      }
+      const rulesRawField = form.querySelector('textarea[name="rules_raw"]');
+      if (rulesRawField) {
+        rulesRawField.value = button.dataset.rulesRaw || '';
+      }
+
+      const assignedNodeIDs = new Set((button.dataset.assignedNodeIds || '').split(',').filter(Boolean));
+      form.querySelectorAll('input[name="node_ids"]').forEach((input) => {
+        input.checked = assignedNodeIDs.has(input.value);
+      });
+      return true;
+    }
 
     editButtons.forEach((button) => {
       button.addEventListener('click', () => {
-        document.getElementById('edit-profile-id').value = button.dataset.id;
-        document.getElementById('edit-profile-name').value = button.dataset.name;
-        document.getElementById('edit-profile-client-type').value = button.dataset.clientType;
-        document.getElementById('edit-profile-enabled').value = button.dataset.enabled;
-        document.getElementById('edit-profile-description').value = button.dataset.description;
-        document.getElementById('edit-profile-rules').value = button.dataset.rules;
-        document.getElementById('edit-profile-proxy-groups').value = button.dataset.proxyGroupsRaw;
-        document.getElementById('edit-profile-rules-raw').value = button.dataset.rulesRaw;
-        const assignedNodeIDs = new Set((button.dataset.assignedNodeIds || '').split(',').filter(Boolean));
-        document.querySelectorAll('.edit-profile-node-id').forEach((input) => {
-          input.checked = assignedNodeIDs.has(input.value);
-        });
+        if (!populateEditModal(button)) {
+          return;
+        }
         openModal(editProfileModal);
       });
     });
@@ -584,6 +851,8 @@
         }
       });
     });
+
+    syncProfileForms(editProfileModal, 'clash');
 
   </script>
 </body>

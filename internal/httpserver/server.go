@@ -361,7 +361,6 @@ func (s *Server) handleUser(w http.ResponseWriter, r *http.Request) {
 		"TrafficSummary":      trafficSummary,
 		"RecentTraffic":       s.auditService.RecentTrafficByUser(session.Email, 6),
 		"RecentEvents":        s.auditService.RecentLogsForUser(session.Email, 6),
-		"AvailableNodes":      s.nodeService.Enabled(),
 		"OnlineSourceCount":   onlineSourceSummary.Count,
 		"OnlineSourcePreview": strings.Join(onlineSourceSummary.SourceIPs, " / "),
 	})
@@ -1554,7 +1553,7 @@ func (s *Server) handleSubscriptionProfileCreate(w http.ResponseWriter, r *http.
 	if !requireCSRF(w, r) {
 		return
 	}
-	rules := splitLines(r.FormValue("rules"))
+	rules := singleLineProfileNotes(r)
 	assignedNodeIDs := parseSelectedNodeIDs(r)
 	enabled := r.FormValue("enabled") != "false"
 	if err := s.subService.CreateProfile(
@@ -1588,7 +1587,7 @@ func (s *Server) handleSubscriptionProfileUpdate(w http.ResponseWriter, r *http.
 		return
 	}
 	id, _ := strconv.ParseInt(r.FormValue("profile_id"), 10, 64)
-	rules := splitLines(r.FormValue("rules"))
+	rules := singleLineProfileNotes(r)
 	assignedNodeIDs := parseSelectedNodeIDs(r)
 	enabled := r.FormValue("enabled") == "true"
 	if err := s.subService.UpdateProfile(
@@ -1843,6 +1842,28 @@ func splitLines(value string) []string {
 		}
 	}
 	return out
+}
+
+func singleLineProfileNotes(r *http.Request) []string {
+	if r == nil {
+		return nil
+	}
+	_ = r.ParseForm()
+	values := r.Form["rules"]
+	if len(values) == 0 {
+		values = []string{r.FormValue("rules")}
+	}
+
+	parts := make([]string, 0, len(values))
+	for _, value := range values {
+		for _, line := range splitLines(value) {
+			parts = append(parts, line)
+		}
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return []string{strings.Join(parts, " ")}
 }
 
 func parseSelectedNodeIDs(r *http.Request) []int64 {

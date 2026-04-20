@@ -108,6 +108,7 @@ V2_PLAN_XRAY_ERROR_LOG=/var/log/v2-plane/error.log
 ## 额外建议
 
 - 如果节点流量非常大，建议让 `logrotate` 执行频率高于默认频率
+- 如果控制面临时不可达，`node-agent` 运行模式会保留进程并按重试间隔继续同步
 - 如果访问审计关闭：
   - 控制面对访问审计入库会立即停用
   - `node-agent` 会在下一次同步配置后停止本地 `access.log` 链路

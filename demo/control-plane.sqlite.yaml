@@ -11,7 +11,7 @@ database:
     username: control_plane
     sslmode: disable
 auth:
-    ldap_enabled: true
+    ldap_enabled: false
     oidc_enabled: false
     default_policy: deny
     demo_directory_enabled: false
@@ -19,14 +19,13 @@ auth:
     session_duration_hours: 12
     local_admin:
         username: admin
-        password_hash: $2a$10$7IBufrkJbMz2mzOqaAT2leQ4hVgz0/mwEj8CSMSJ6sD9ylyJ6qXp.
         email: admin@local
         user_name: 本地管理员
     ldap:
-        host: dc.home.com
-        base_dn: OU=home,DC=dc,DC=home,DC=com
-        bind_dn: CN=it,OU=it,OU=home,DC=dc,DC=home,DC=com
-        bind_password: Aa123456*-
+        host: ""
+        base_dn: ""
+        bind_dn: ""
+        bind_password: ""
         login_field: sAMAccountName
         user_filter: (&(objectClass=user)(sAMAccountName={login}))
         user_name_field: displayName

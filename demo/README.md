@@ -42,6 +42,7 @@ bash demo/verify-auth.sh
   - 密码：启动前通过 `V2_PLANE_LOCAL_ADMIN_PASSWORD` 指定
   - 如果没有显式设置密码，当前版本会回退为 `admin`
 - 默认 demo 配置不会携带真实 LDAP / OIDC / DB secret
+- 默认 demo 配置会关闭 LDAP / OIDC，并把外部目录字段留空
 - 如需验证真实 LDAP / OIDC，请先编辑 `./demo/control-plane.sqlite.yaml`
   或进入后台 `管理员设置` 完成配置
 - 如需验证服务器应急恢复，可在启动前附加：
@@ -52,6 +53,7 @@ bash demo/verify-auth.sh
 
 - 控制面默认监听：`0.0.0.0:9090`
 - `node-agent` 会根据 `AgentToken` 拉取自己的节点配置
+- 运行模式下如果单次同步失败，`node-agent` 会保留进程并继续重试
 - demo 中客户端订阅拿到的是控制面节点管理里的实时配置
 
 客户端建议：

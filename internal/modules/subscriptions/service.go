@@ -72,8 +72,8 @@ func NewService(store storage.Store, userService *users.Service, nodeService *no
 				RulesRaw:       "- GEOIP,PRIVATE,DIRECT\n- DOMAIN-SUFFIX,company.com,DIRECT\n- MATCH,Proxy\n",
 				Description:    "适用于 Clash Meta / Mihomo",
 			},
-			{ID: 2, Name: "sing-box 标准", ClientType: "singbox", Enabled: true, Rules: []string{"默认规则", "企业内网直连"}, Description: "适用于 sing-box"},
-			{ID: 3, Name: "v2rayN 标准", ClientType: "v2ray", Enabled: true, Rules: []string{"默认规则"}, Description: "适用于 v2rayN / v2rayNG"},
+			{ID: 2, Name: "sing-box 标准", ClientType: "singbox", Enabled: true, Description: "适用于 sing-box"},
+			{ID: 3, Name: "v2rayN 标准", ClientType: "v2ray", Enabled: true, Description: "适用于 v2rayN / v2rayNG"},
 		}
 		nextID = 4
 	}
@@ -233,15 +233,20 @@ func (s *Service) CreateProfile(name, clientType, description string, rules []st
 	defer s.mu.Unlock()
 
 	name = strings.TrimSpace(name)
-	clientType = strings.TrimSpace(clientType)
+	clientType = normalizeProfileClientType(clientType)
 	description = strings.TrimSpace(description)
-	proxyGroupsRaw = normalizeProfileYAML(proxyGroupsRaw)
-	rulesRaw = normalizeProfileYAML(rulesRaw)
+	rules, proxyGroupsRaw, rulesRaw = normalizeProfileConfigByClientType(clientType, rules, proxyGroupsRaw, rulesRaw)
 	assignedNodeIDs = normalizeAssignedNodeIDs(assignedNodeIDs, s.nodeService.List())
-	if name == "" || clientType == "" || len(rules) == 0 {
-		return fmt.Errorf("模板名称、客户端类型和规则不能为空")
+	if name == "" || clientType == "" {
+		return fmt.Errorf("模板名称和客户端类型不能为空")
 	}
-	if clientType == "clash" {
+	if !supportedProfileClientType(clientType) {
+		return fmt.Errorf("不支持的客户端类型")
+	}
+	if profileSupportsRules(clientType) && len(rules) == 0 {
+		return fmt.Errorf("Clash 模板规则不能为空")
+	}
+	if profileSupportsRules(clientType) {
 		if _, err := parseProxyGroupsRaw(proxyGroupsRaw, s.filterNodesForAssignment(s.nodeService.Enabled(), assignedNodeIDs)); err != nil {
 			return err
 		}
@@ -278,15 +283,20 @@ func (s *Service) UpdateProfile(id int64, name, clientType, description string, 
 	defer s.mu.Unlock()
 
 	name = strings.TrimSpace(name)
-	clientType = strings.TrimSpace(clientType)
+	clientType = normalizeProfileClientType(clientType)
 	description = strings.TrimSpace(description)
-	proxyGroupsRaw = normalizeProfileYAML(proxyGroupsRaw)
-	rulesRaw = normalizeProfileYAML(rulesRaw)
+	rules, proxyGroupsRaw, rulesRaw = normalizeProfileConfigByClientType(clientType, rules, proxyGroupsRaw, rulesRaw)
 	assignedNodeIDs = normalizeAssignedNodeIDs(assignedNodeIDs, s.nodeService.List())
-	if name == "" || clientType == "" || len(rules) == 0 {
-		return fmt.Errorf("模板名称、客户端类型和规则不能为空")
+	if name == "" || clientType == "" {
+		return fmt.Errorf("模板名称和客户端类型不能为空")
 	}
-	if clientType == "clash" {
+	if !supportedProfileClientType(clientType) {
+		return fmt.Errorf("不支持的客户端类型")
+	}
+	if profileSupportsRules(clientType) && len(rules) == 0 {
+		return fmt.Errorf("Clash 模板规则不能为空")
+	}
+	if profileSupportsRules(clientType) {
 		if _, err := parseProxyGroupsRaw(proxyGroupsRaw, s.filterNodesForAssignment(s.nodeService.Enabled(), assignedNodeIDs)); err != nil {
 			return err
 		}
@@ -443,6 +453,14 @@ func (s *Service) load() error {
 		}
 	}
 	for i := range s.profiles {
+		normalizedProfile := normalizeClientProfile(s.profiles[i])
+		if normalizedProfile.ClientType != s.profiles[i].ClientType ||
+			len(normalizedProfile.Rules) != len(s.profiles[i].Rules) ||
+			normalizedProfile.ProxyGroupsRaw != s.profiles[i].ProxyGroupsRaw ||
+			normalizedProfile.RulesRaw != s.profiles[i].RulesRaw {
+			s.profiles[i] = normalizedProfile
+			changed = true
+		}
 		if s.profiles[i].ID <= 0 {
 			maxID++
 			s.profiles[i].ID = maxID
@@ -650,6 +668,8 @@ func (s *Service) removeProfileCacheLocked(id int64) {
 }
 
 func toStorageProfile(profile ClientProfile) storage.SubscriptionProfileRecord {
+	profile.ClientType = normalizeProfileClientType(profile.ClientType)
+	profile.Rules, profile.ProxyGroupsRaw, profile.RulesRaw = normalizeProfileConfigByClientType(profile.ClientType, profile.Rules, profile.ProxyGroupsRaw, profile.RulesRaw)
 	return storage.SubscriptionProfileRecord{
 		ID:              profile.ID,
 		Name:            profile.Name,
@@ -672,17 +692,17 @@ func fromStorageProfiles(items []storage.SubscriptionProfileRecord) []ClientProf
 }
 
 func fromStorageProfile(item storage.SubscriptionProfileRecord) ClientProfile {
-	return ClientProfile{
+	return normalizeClientProfile(ClientProfile{
 		ID:              item.ID,
 		Name:            item.Name,
-		ClientType:      item.ClientType,
+		ClientType:      normalizeProfileClientType(item.ClientType),
 		Enabled:         item.Enabled,
 		AssignedNodeIDs: append([]int64(nil), item.AssignedNodeIDs...),
 		Rules:           append([]string(nil), item.Rules...),
 		ProxyGroupsRaw:  item.ProxyGroupsRaw,
 		RulesRaw:        item.RulesRaw,
 		Description:     item.Description,
-	}
+	})
 }
 
 func toStorageSubscriptionUser(sub UserSubscription) storage.SubscriptionUserRecord {
@@ -819,7 +839,7 @@ func (s *Service) renderUniversal(sub *UserSubscription, user *users.User, nodeL
 		"# generated: "+generatedAt,
 		"# available nodes: "+fmt.Sprintf("%d", len(nodeList)),
 	)
-	if profile != nil {
+	if profile != nil && len(profile.Rules) > 0 {
 		lines = append(lines, "# rule-pack: "+strings.Join(profile.Rules, " / "))
 	}
 	lines = append(lines, "", "# links")
@@ -835,7 +855,9 @@ func (s *Service) renderShareLinks(_ *UserSubscription, user *users.User, nodeLi
 	)
 	if profile != nil {
 		lines = append(lines, "# template: "+profile.Name)
-		lines = append(lines, "# rules: "+strings.Join(profile.Rules, " / "))
+		if len(profile.Rules) > 0 {
+			lines = append(lines, "# rules: "+strings.Join(profile.Rules, " / "))
+		}
 	}
 	lines = append(lines, s.shareLinks(user, nodeList)...)
 	return strings.Join(lines, "\n") + "\n"
@@ -1180,12 +1202,6 @@ func singBoxRules(profile *ClientProfile) []map[string]any {
 			"outbound": "DIRECT",
 		},
 	}
-	if hasRule(profile, "企业内网直连") {
-		rules = append(rules, map[string]any{
-			"domain_suffix": []string{"company.com", "corp.local"},
-			"outbound":      "DIRECT",
-		})
-	}
 	return rules
 }
 
@@ -1325,6 +1341,52 @@ func indentYAML(value string, spaces int) string {
 
 func normalizeProfileYAML(value string) string {
 	return strings.TrimSpace(value)
+}
+
+func normalizeProfileRules(rules []string) []string {
+	out := make([]string, 0, len(rules))
+	for _, rule := range rules {
+		rule = strings.TrimSpace(rule)
+		if rule != "" {
+			out = append(out, rule)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func normalizeProfileClientType(clientType string) string {
+	return strings.ToLower(strings.TrimSpace(clientType))
+}
+
+func supportedProfileClientType(clientType string) bool {
+	switch normalizeProfileClientType(clientType) {
+	case "clash", "singbox", "v2ray":
+		return true
+	default:
+		return false
+	}
+}
+
+func profileSupportsRules(clientType string) bool {
+	return normalizeProfileClientType(clientType) == "clash"
+}
+
+func normalizeProfileConfigByClientType(clientType string, rules []string, proxyGroupsRaw, rulesRaw string) ([]string, string, string) {
+	clientType = normalizeProfileClientType(clientType)
+	rules = normalizeProfileRules(rules)
+	if !profileSupportsRules(clientType) {
+		return nil, "", ""
+	}
+	return rules, normalizeProfileYAML(proxyGroupsRaw), normalizeProfileYAML(rulesRaw)
+}
+
+func normalizeClientProfile(profile ClientProfile) ClientProfile {
+	profile.ClientType = normalizeProfileClientType(profile.ClientType)
+	profile.Rules, profile.ProxyGroupsRaw, profile.RulesRaw = normalizeProfileConfigByClientType(profile.ClientType, profile.Rules, profile.ProxyGroupsRaw, profile.RulesRaw)
+	return profile
 }
 
 func (s *Service) shareLinks(user *users.User, nodeList []nodes.Node) []string {

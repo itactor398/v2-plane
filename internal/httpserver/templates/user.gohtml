@@ -186,44 +186,6 @@
       font-size:12px;
       font-weight:700;
     }
-    .node-grid {
-      display:grid;
-      grid-template-columns:repeat(2,minmax(0,1fr));
-      gap:14px;
-      padding:18px 22px 22px;
-    }
-    .node-card {
-      position:relative;
-      padding:18px;
-      border-radius:20px;
-      border:1px solid var(--line);
-      background:linear-gradient(180deg, #fff 0%, #f8fbff 100%);
-      overflow:hidden;
-    }
-    .node-card::before {
-      content:"";
-      position:absolute;
-      inset:0 auto 0 0;
-      width:4px;
-      background:rgba(37,99,235,.28);
-    }
-    .node-card.node-offline::before {
-      background:rgba(180,83,9,.28);
-    }
-    .node-card-head {
-      display:flex;
-      justify-content:space-between;
-      align-items:flex-start;
-      gap:12px;
-      margin-bottom:12px;
-    }
-    .node-card h3 { margin:0; font-size:17px; letter-spacing:-.02em; }
-    .node-subtitle {
-      margin-top:6px;
-      color:var(--muted);
-      font-size:12px;
-    }
-    .node-meta { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
     .badge {
       display:inline-flex;
       padding:5px 8px;
@@ -235,30 +197,6 @@
     .badge-green { color:var(--green); background:rgba(5,150,105,.10); }
     .badge-violet { color:var(--violet); background:rgba(124,58,237,.10); }
     .badge-amber { color:var(--amber); background:rgba(180,83,9,.10); }
-    .node-desc { margin:0 0 14px; color:var(--muted); font-size:13px; line-height:1.7; min-height:44px; }
-    .node-stats {
-      display:grid;
-      grid-template-columns:repeat(2,minmax(0,1fr));
-      gap:10px;
-    }
-    .node-stat {
-      padding:12px 14px;
-      border-radius:14px;
-      background:#fff;
-      border:1px solid rgba(223,229,236,.9);
-    }
-    .node-stat span {
-      display:block;
-      color:var(--muted);
-      font-size:12px;
-      margin-bottom:6px;
-    }
-    .node-stat strong {
-      display:block;
-      font-size:14px;
-      line-height:1.5;
-      word-break:break-word;
-    }
     .event-list {
       display:grid;
       gap:10px;
@@ -281,7 +219,6 @@
       .hero h1 { font-size:28px; }
       .stats { grid-template-columns:1fr; }
       .traffic-summary { grid-template-columns:1fr; }
-      .node-grid { grid-template-columns:1fr; }
       .table-wrap { overflow-x:auto; }
       table { min-width:640px; }
     }
@@ -291,7 +228,7 @@
   <div class="shell">
     <section class="hero">
       <h1>用户中心</h1>
-      <p>在这里查看账户状态、订阅地址、可用节点和最近流量记录。</p>
+      <p>在这里查看账户状态、订阅地址、在线数量和最近流量记录。</p>
       <div class="hero-actions">
         {{ if .IsAdmin }}
         <a class="primary" href="/admin/dashboard">进入后台</a>
@@ -400,52 +337,6 @@
       </div>
 
       <div style="display:grid; gap:18px;">
-        <section class="panel">
-          <div class="panel-head">
-            <div><h2>可用节点</h2></div>
-          </div>
-          <div class="node-grid">
-            {{ range .AvailableNodes }}
-            <article class="node-card {{ if .Online }}node-online{{ else }}node-offline{{ end }}">
-              <div class="node-card-head">
-                <div>
-                  <h3>{{ .Name }}</h3>
-                  <div class="node-subtitle">{{ .Group }} · {{ .Region }}</div>
-                </div>
-                {{ if .Online }}<span class="badge badge-green">在线</span>{{ else }}<span class="badge badge-amber">离线</span>{{ end }}
-              </div>
-              <div class="node-meta">
-                <span class="badge badge-violet">{{ .Protocol }}</span>
-                {{ if .ClassLabel }}<span class="badge badge-blue">{{ .ClassLabel }}</span>{{ end }}
-                <span class="badge badge-blue">{{ .TrafficRate }} 倍</span>
-                {{ if .Security }}<span class="badge badge-blue">{{ .Security }}</span>{{ end }}
-              </div>
-              {{ if .Description }}
-              <p class="node-desc">{{ .Description }}</p>
-              {{ end }}
-              <div class="node-stats">
-                <div class="node-stat">
-                  <span>在线用户</span>
-                  <strong>{{ .OnlineUsers }}</strong>
-                </div>
-                <div class="node-stat">
-                  <span>倍率</span>
-                  <strong>{{ .TrafficRate }} 倍</strong>
-                </div>
-                <div class="node-stat">
-                  <span>带宽</span>
-                  <strong>{{ .BandwidthUsed }} / {{ .BandwidthLimit }}</strong>
-                </div>
-                <div class="node-stat">
-                  <span>入口</span>
-                  <strong>{{ .Host }}:{{ .Port }}</strong>
-                </div>
-              </div>
-            </article>
-            {{ end }}
-          </div>
-        </section>
-
         <section class="panel">
           <div class="panel-head">
             <div><h2>最近操作</h2></div>

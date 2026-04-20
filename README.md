@@ -77,6 +77,8 @@
   - 客户端模板管理
   - 针对客户端模板手动分配节点
   - Clash 规则模板
+  - 单入口模板弹窗
+    - 按客户端类型切换表单
   - 用户侧订阅复制按钮
   - 用户侧在线数量卡
 - `audit`
@@ -321,7 +323,8 @@ bash demo/run.sh
 说明：
 
 - `demo/control-plane.sqlite.yaml` 已整理为可共享模板，不再携带真实 LDAP / OIDC / DB secret
-- demo 默认只保留本地管理员入口，真实 LDAP / OIDC 需在配置文件或后台设置中补齐
+- demo 默认只保留本地管理员入口，LDAP / OIDC 默认关闭，外部目录字段留空
+- 如需联调真实 LDAP / OIDC，需先在 `demo/control-plane.sqlite.yaml` 或后台设置中补齐并启用
 - 本地管理员密码也可在后台 `管理员设置` 中通过弹窗修改
 - 当 `auth.demo_directory_enabled: true` 时，可验证演示 LDAP / SSO
 - 当 `auth.demo_directory_enabled: false` 时，可直接用真实 LDAP 联调
@@ -332,7 +335,8 @@ bash demo/run.sh
 当前 demo 还支持：
 
 - 在后台节点页手动录入真实节点连接参数
-- 在后台订阅页用弹窗新增 / 编辑 Clash 模板
+- 在后台订阅页用单入口弹窗新增 / 编辑客户端模板
+- Clash / sing-box / v2ray 模板会按客户端类型切换对应表单
 - 用一键按钮填充 Clash 示例模板
 - 用 `node-agent` 从控制面拉取节点配置并在本地生成 `Xray` 配置
 
@@ -358,6 +362,7 @@ make nodeagent-once
 - `V2_PLAN_XRAY_ACCESS_LOG` 默认为 `./data/node-agent/access.log`
 - `V2_PLAN_XRAY_ACCESS_CURSOR` 用于记录已上报的 access log 偏移，避免重复上报
 - `node-agent` 默认按 `60s` 拉取一次控制面节点配置
+- 运行模式下如果单次同步失败，会记录错误并按当前重试间隔继续拉取
 - 仓库已提供 `node-agent` 日志轮转样例：
   - `./deploy/logrotate/v2-plane-node-agent.conf`
   - 说明：`./docs/node-agent-logrotate.md`
