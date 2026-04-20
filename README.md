@@ -16,8 +16,6 @@
 
 ## 当前已实现内容
 
-当前已经支持的核心能力：
-
 | 模块 | 支持能力 |
 | --- | --- |
 | 认证与会话 | 本地管理员、LDAP、OIDC / SSO、会话持久化 |
@@ -29,28 +27,9 @@
 | 设置与安全 | 管理员、LDAP、OIDC、数据库、审计设置与敏感配置安全存储 |
 | 后台与用户端界面 | 统一后台导航、用户中心、订阅复制、在线数量 |
 
-## 当前存储模式
-
-当前开发环境默认使用数据库持久化。
-
-本地默认方案：
-
-- `SQLite`
-- 配置文件：`./config/control-plane.yaml`
-- 数据库文件：`./data/control-plane.db`
-
-隔离验证方案：
-
-- 配置文件：`./demo/control-plane.sqlite.yaml`
-- 数据库文件：`./demo/data/control-plane.db`
-
-生产环境可切换为：
-
-- `PostgreSQL`
-
 ## Demo 模式
 
-如果你想隔离验证当前认证 / 权限控制流程，可以直接使用独立 SQLite demo：
+用于本地隔离验证认证 / 权限控制流程。
 
 ```bash
 cd /opt/v2/v2-plane
@@ -58,58 +37,25 @@ export V2_PLANE_LOCAL_ADMIN_PASSWORD='ChangeMe-Admin'
 bash demo/run.sh
 ```
 
-默认本地管理员账号：
+- 配置文件：`./demo/control-plane.sqlite.yaml`
+- 数据库文件：`./demo/data/control-plane.db`
+- 默认只保留本地管理员入口，LDAP / OIDC 默认关闭
+- 建议显式设置 `V2_PLANE_LOCAL_ADMIN_PASSWORD`
+- 如果未显式配置密码，当前版本会回退到内置默认密码：`admin / admin`
 
-- 如果未显式配置密码，当前版本会回退到内置默认密码：
-  - 本地管理员：`admin / admin`
-
-Demo 使用：
-
-- `demo/control-plane.sqlite.yaml` 已整理为可共享模板，不再携带真实 LDAP / OIDC / DB secret
-- demo 默认只保留本地管理员入口，LDAP / OIDC 默认关闭，外部目录字段留空
-- 如需联调真实 LDAP / OIDC，需先在 `demo/control-plane.sqlite.yaml` 或后台设置中补齐并启用
-- 本地管理员密码也可在后台 `管理员设置` 中通过弹窗修改
-- 当 `auth.demo_directory_enabled: true` 时，可验证演示 LDAP / SSO
-- 当 `auth.demo_directory_enabled: false` 时，可直接用真实 LDAP 联调
-- 如需在服务器上应急恢复本地管理员，请在重启前设置：
-  - `V2_PLANE_FORCE_LOCAL_ADMIN=true`
-  - `V2_PLANE_LOCAL_ADMIN_PASSWORD='EmergencyReset-2026'`
-
-当前 demo 还支持：
-
-- 在后台节点页手动录入真实节点连接参数
-- 在后台订阅页用单入口弹窗新增 / 编辑客户端模板
-- Clash / sing-box / v2ray 模板会按客户端类型切换对应表单
-- 模板说明为单行输入
-- 用一键按钮填充 Clash 示例模板
-- 用 `node-agent` 从控制面拉取节点配置并在本地生成 `Xray` 配置
-
-自动化快速验证：
+自动化验证：
 
 ```bash
 cd /opt/v2/v2-plane
 make verify-auth
 ```
 
-节点联动本地验证：
+节点联动验证：
 
 ```bash
 cd /opt/v2/v2-plane
 make nodeagent-once
 ```
-
-说明：
-
-- 需要本机可用的 `xray` 二进制
-- `tls` / `reality` 节点需要本地证书或私钥参数
-- `V2_PLAN_XRAY_API_ADDRESS` 可指向真实 `Xray Stats API`
-- `V2_PLAN_XRAY_ACCESS_LOG` 默认为 `./data/node-agent/access.log`
-- `V2_PLAN_XRAY_ACCESS_CURSOR` 用于记录已上报的 access log 偏移，避免重复上报
-- `node-agent` 默认按 `60s` 拉取一次控制面节点配置
-- 运行模式下如果单次同步失败，会记录错误并按当前重试间隔继续拉取
-- 仓库已提供 `node-agent` 日志轮转样例：
-  - `./deploy/logrotate/v2-plane-node-agent.conf`
-  - 说明：`./docs/node-agent-logrotate.md`
 
 ## 正式环境模式
 
@@ -136,6 +82,42 @@ go run ./cmd/server
   - `V2_PLANE_FORCE_LOCAL_ADMIN=true`
   - `V2_PLANE_LOCAL_ADMIN_PASSWORD`
   - `V2_PLANE_LOCAL_ADMIN_PASSWORD_HASH`
+
+## 环境变量
+
+### 控制面
+
+| 环境变量 | 用途 | 默认值 |
+| --- | --- | --- |
+| `V2_PLANE_CONFIG` | 指定控制面配置文件路径 | `./config/control-plane.yaml` |
+| `V2_PLANE_LOCAL_ADMIN_PASSWORD` | 覆盖本地管理员明文密码 | 无 |
+| `V2_PLANE_LOCAL_ADMIN_PASSWORD_HASH` | 覆盖本地管理员密码哈希 | 无 |
+| `V2_PLANE_FORCE_LOCAL_ADMIN` | 强制启用本地管理员 | `false` |
+| `V2_PLANE_DB_PASSWORD` | 覆盖数据库密码 | 无 |
+| `V2_PLANE_LDAP_BIND_PASSWORD` | 覆盖 LDAP bind 密码 | 无 |
+| `V2_PLANE_OIDC_CLIENT_SECRET` | 覆盖 OIDC client secret | 无 |
+| `V2_PLANE_SESSION_DURATION_HOURS` | 覆盖会话时长 | `12` |
+| `V2_PLANE_SECRET_KEY` | 敏感配置加解密主密钥 | 无 |
+
+### `node-agent`
+
+| 环境变量 | 用途 | 默认值 |
+| --- | --- | --- |
+| `V2_PLAN_API_BASE_URL` | 控制面 API 地址 | `http://127.0.0.1:9090` |
+| `V2_PLAN_NODE_TOKEN` | 节点 API token | 无 |
+| `V2_PLAN_XRAY_CONFIG` | 生成的 `xray.json` 路径 | `./data/node-agent/xray.json` |
+| `V2_PLAN_XRAY_PID` | `xray` PID 文件路径 | `./data/node-agent/xray.pid` |
+| `V2_PLAN_XRAY_ACCESS_LOG` | `xray` access 日志路径 | `./data/node-agent/access.log` |
+| `V2_PLAN_XRAY_ACCESS_CURSOR` | access 日志游标路径 | `./data/node-agent/access.cursor` |
+| `V2_PLAN_XRAY_ERROR_LOG` | `xray` error 日志路径 | `./data/node-agent/error.log` |
+| `V2_PLAN_XRAY_LOG_LEVEL` | `xray` 日志级别 | `info` |
+| `V2_PLAN_XRAY_BINARY` | `xray` 可执行文件路径 | `xray` |
+| `V2_PLAN_XRAY_API_ADDRESS` | `Xray Stats API` 地址 | `127.0.0.1:10085` |
+| `V2_PLAN_TLS_CERT_FILE` | TLS 入站本地证书路径 | 无 |
+| `V2_PLAN_TLS_KEY_FILE` | TLS 入站本地私钥路径 | 无 |
+| `V2_PLAN_REALITY_PRIVATE_KEY` | Reality 本地私钥 | 无 |
+| `V2_PLAN_REALITY_DEST` | Reality 本地 `dest` | 无 |
+| `V2_PLAN_REALITY_SERVER_NAMES` | Reality 服务名列表，逗号分隔 | 无 |
 
 ## 构建
 
