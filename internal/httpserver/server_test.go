@@ -312,7 +312,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 		t.Fatalf("expected node audit report 200, got %d", nodeAuditRec.Code)
 	}
 
-	accessReq := httptest.NewRequest(http.MethodPost, "/api/node/access", strings.NewReader(`{"records":[{"user_email":"alice@example.com","source_ip":"1.1.1.1","target":"tcp:chat.openai.com:443","target_host":"chat.openai.com","target_port":"443","network":"tcp","status":"accepted","detour":"inbound-main >> direct","occurred_at":"2026-04-17 20:01:02"},{"user_email":"alice@example.com","source_ip":"1.1.1.1","target":"udp:8.8.8.8:53","target_ip":"8.8.8.8","target_port":"53","network":"udp","status":"accepted","detour":"inbound-main >> direct","occurred_at":"2026-04-17 20:01:03"}]}`))
+	accessReq := httptest.NewRequest(http.MethodPost, "/api/node/access", strings.NewReader(`{"records":[{"user_email":"alice@example.com","source_ip":"1.1.1.1","target":"tcp:chat.openai.com:443","target_host":"chat.openai.com","target_port":"443","network":"tcp","status":"accepted","detour":"inbound-main >> direct","occurred_at":"2026/04/17 20:01:02.000001"},{"user_email":"alice@example.com","source_ip":"1.1.1.1","target":"udp:8.8.8.8:53","target_ip":"8.8.8.8","target_port":"53","network":"udp","status":"accepted","detour":"inbound-main >> direct","occurred_at":"2026/04/17 20:01:03.000001"}]}`))
 	accessReq.Header.Set("Authorization", "Bearer "+nodeToken)
 	accessReq.Header.Set("Content-Type", "application/json")
 	accessRec := httptest.NewRecorder()

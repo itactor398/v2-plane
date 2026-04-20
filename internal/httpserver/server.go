@@ -672,10 +672,7 @@ func (s *Server) handleNodeAPIAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	records := make([]audit.AccessRecord, 0, len(payload.Records))
 	for _, row := range payload.Records {
-		recordTime := strings.TrimSpace(row.OccurredAt)
-		if recordTime == "" {
-			recordTime = timeNowString()
-		}
+		recordTime := normalizeAccessOccurredAt(row.OccurredAt)
 		targetHost, targetIP, targetPort, network := normalizeAccessPayload(row.TargetHost, row.TargetIP, row.TargetPort, row.Network, row.Target)
 		records = append(records, audit.AccessRecord{
 			Time:       recordTime,
@@ -693,6 +690,36 @@ func (s *Server) handleNodeAPIAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditService.AppendAccessRecords(records)
 	writeJSON(w, http.StatusOK, map[string]any{"data": true})
+}
+
+func normalizeAccessOccurredAt(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return timeNowString()
+	}
+
+	layouts := []string{
+		"2006-01-02 15:04:05",
+		"2006/01/02 15:04:05.000000",
+		time.RFC3339,
+		time.RFC3339Nano,
+	}
+	for _, layout := range layouts {
+		var (
+			parsed time.Time
+			err    error
+		)
+		switch layout {
+		case "2006-01-02 15:04:05", "2006/01/02 15:04:05.000000":
+			parsed, err = time.ParseInLocation(layout, raw, time.Local)
+		default:
+			parsed, err = time.Parse(layout, raw)
+		}
+		if err == nil {
+			return parsed.In(time.Local).Format("2006-01-02 15:04:05")
+		}
+	}
+	return raw
 }
 
 func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
