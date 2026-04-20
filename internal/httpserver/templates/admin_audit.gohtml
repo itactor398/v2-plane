@@ -790,7 +790,7 @@
             {{ if .Filter.Query }}<a href="{{ .AccessTabURL }}">清空</a>{{ end }}
           </form>
           {{ else }}
-          <div class="metric-chip">筛选日期总流量 {{ printf "%.0f MB" .TrafficTotalMB }}</div>
+          <div class="metric-chip">筛选日期总流量 {{ formatTrafficSize .TrafficTotalMB }}</div>
           {{ end }}
         </div>
       </div>
@@ -815,9 +815,9 @@
               <td>{{ .Time }}</td>
               <td>{{ .UserEmail }}</td>
               <td>{{ .NodeName }}</td>
-              <td>{{ printf "%.0f MB" .UploadMB }}</td>
-              <td>{{ printf "%.0f MB" .DownloadMB }}</td>
-              <td>{{ printf "%.0f MB" .TotalMB }}</td>
+              <td>{{ formatTrafficSize .UploadMB }}</td>
+              <td>{{ formatTrafficSize .DownloadMB }}</td>
+              <td>{{ formatTrafficSize .TotalMB }}</td>
               <td>{{ .RequestCount }}</td>
             </tr>
             {{ else }}

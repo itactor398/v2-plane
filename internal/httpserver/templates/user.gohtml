@@ -296,11 +296,11 @@
         <div class="traffic-summary">
           <div class="mini-card">
             <span>今日已用流量</span>
-            <strong>{{ printf "%.0f MB" .TrafficSummary.TodayMB }}</strong>
+            <strong>{{ formatTrafficSize .TrafficSummary.TodayMB }}</strong>
           </div>
           <div class="mini-card">
             <span>累计已用流量</span>
-            <strong>{{ printf "%.0f MB" .TrafficSummary.TotalMB }}</strong>
+            <strong>{{ formatTrafficSize .TrafficSummary.TotalMB }}</strong>
           </div>
           <div class="mini-card">
             <span>请求总数</span>
@@ -325,8 +325,8 @@
               <tr>
                 <td>{{ .Time }}</td>
                 <td>{{ .NodeName }}</td>
-                <td>{{ printf "%.0f MB" .UploadMB }}</td>
-                <td>{{ printf "%.0f MB" .DownloadMB }}</td>
+                <td>{{ formatTrafficSize .UploadMB }}</td>
+                <td>{{ formatTrafficSize .DownloadMB }}</td>
                 <td>{{ .RequestCount }}</td>
                 <td>{{ .Location }}</td>
               </tr>

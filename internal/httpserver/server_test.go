@@ -368,6 +368,29 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	assertBodyContains(t, pagedAuditPage, "跳到")
 }
 
+func TestFormatTrafficSize(t *testing.T) {
+	cases := []struct {
+		name  string
+		input float64
+		want  string
+	}{
+		{name: "zero", input: 0, want: "0 KB"},
+		{name: "small", input: 0.25, want: "256 KB"},
+		{name: "round kb", input: 0.5, want: "512 KB"},
+		{name: "one mb", input: 1, want: "1 MB"},
+		{name: "large", input: 12.4, want: "12 MB"},
+		{name: "gigabytes", input: 1536, want: "1.5 GB"},
+		{name: "terabytes", input: 1572864, want: "1.5 TB"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := formatTrafficSize(tc.input); got != tc.want {
+				t.Fatalf("formatTrafficSize(%v) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestBootstrapLoginDefaultsToLocalAdminOnly(t *testing.T) {
 	env := newBootstrapSQLiteBackedEnv(t)
 

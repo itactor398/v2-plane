@@ -402,15 +402,15 @@
     <section class="stats audit-stats">
       <div class="stat">
         <span>今日流量</span>
-        <strong>{{ printf "%.0f MB" .Overview.TodayMB }}</strong>
+        <strong>{{ formatTrafficSize .Overview.TodayMB }}</strong>
       </div>
       <div class="stat">
         <span>历史流量</span>
-        <strong>{{ printf "%.0f MB" .Overview.HistoryMB }}</strong>
+        <strong>{{ formatTrafficSize .Overview.HistoryMB }}</strong>
       </div>
       <div class="stat">
         <span>累计流量</span>
-        <strong>{{ printf "%.0f MB" .Overview.TotalMB }}</strong>
+        <strong>{{ formatTrafficSize .Overview.TotalMB }}</strong>
       </div>
       <div class="stat">
         <span>活跃用户</span>
@@ -445,7 +445,7 @@
               {{ range .NodeTraffic }}
               <tr>
                 <td>{{ .NodeName }}</td>
-                <td><span class="badge">{{ printf "%.0f MB" .TotalMB }}</span></td>
+                <td><span class="badge">{{ formatTrafficSize .TotalMB }}</span></td>
                 <td>{{ .RequestCount }}</td>
                 <td>{{ .ActiveUsers }}</td>
               </tr>

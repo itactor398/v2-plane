@@ -79,9 +79,10 @@ func New(cfgManager *config.Manager, authService *auth.Service, userService *use
 			}
 			return strings.Join(parts, ",")
 		},
-		"add":  func(a, b int) int { return a + b },
-		"mul":  func(a, b int) int { return a * b },
-		"sumf": func(a, b float64) float64 { return a + b },
+		"add":               func(a, b int) int { return a + b },
+		"mul":               func(a, b int) int { return a * b },
+		"sumf":              func(a, b float64) float64 { return a + b },
+		"formatTrafficSize": formatTrafficSize,
 		"countAdmins": func(items []users.User) int {
 			total := 0
 			for _, item := range items {
@@ -516,7 +517,7 @@ func (s *Server) handleNodeAPITraffic(w http.ResponseWriter, r *http.Request) {
 	}
 	_, totalMB := s.auditService.AppendCumulativeTrafficBatch(records)
 	if totalMB > 0 {
-		_ = s.nodeService.AddBandwidthUsage(node.ID, fmt.Sprintf("%.0f MB", totalMB))
+		_ = s.nodeService.AddBandwidthUsage(node.ID, formatTrafficSize(totalMB))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": true})
 }
@@ -2618,6 +2619,19 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 
 func timeNowString() string {
 	return time.Now().Format("2006-01-02 15:04:05")
+}
+
+func formatTrafficSize(valueMB float64) string {
+	if valueMB < 1 {
+		return fmt.Sprintf("%.0f KB", valueMB*1024)
+	}
+	if valueMB >= 1024*1024 {
+		return fmt.Sprintf("%.1f TB", valueMB/1024/1024)
+	}
+	if valueMB >= 1024 {
+		return fmt.Sprintf("%.1f GB", valueMB/1024)
+	}
+	return fmt.Sprintf("%.0f MB", valueMB)
 }
 
 type auditFilterView struct {
