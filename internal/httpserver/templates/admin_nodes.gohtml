@@ -657,6 +657,35 @@
       });
     }
 
+    async function copyText(value) {
+      if (navigator.clipboard && window.isSecureContext) {
+        try {
+          await navigator.clipboard.writeText(value);
+          return true;
+        } catch (error) {
+        }
+      }
+
+      const textarea = document.createElement('textarea');
+      textarea.value = value;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.left = '-9999px';
+      textarea.style.top = '-9999px';
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+      textarea.setSelectionRange(0, textarea.value.length);
+
+      try {
+        return document.execCommand('copy');
+      } catch (error) {
+        return false;
+      } finally {
+        document.body.removeChild(textarea);
+      }
+    }
+
     function prepareCreateForm() {
       createForm.reset();
       createUUIDInput.value = randomUUID();
@@ -735,12 +764,12 @@
       button.addEventListener('click', async () => {
         const token = button.dataset.token || '';
         if (!token) return;
-        try {
-          await navigator.clipboard.writeText(token);
+        const copied = await copyText(token);
+        if (copied) {
           const original = button.textContent;
           button.textContent = '已复制';
           setTimeout(() => { button.textContent = original; }, 1200);
-        } catch (error) {
+        } else {
           window.prompt('复制失败，请手动复制 AgentToken', token);
         }
       });

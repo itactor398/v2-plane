@@ -123,6 +123,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	}
 	assertBodyContains(t, userPage, "获取订阅")
 	assertBodyContains(t, userPage, "点击复制")
+	assertBodyContains(t, userPage, "document.execCommand('copy')")
 	assertBodyContains(t, userPage, "在线数量")
 	assertBodyNotContains(t, userPage, "可用节点")
 	assertBodyNotContains(t, userPage, "tab-universal")
@@ -134,6 +135,7 @@ func TestAuthAndPermissionSmokeFlow(t *testing.T) {
 	assertBodyContains(t, nodesPage, "节点管理")
 	assertBodyContains(t, nodesPage, "AgentToken")
 	assertBodyContains(t, nodesPage, "重置Token")
+	assertBodyContains(t, nodesPage, "document.execCommand('copy')")
 
 	createNode := performRequest(t, handler, http.MethodPost, "/admin/nodes/create", url.Values{
 		"name":            {"Smoke HK Edge"},
